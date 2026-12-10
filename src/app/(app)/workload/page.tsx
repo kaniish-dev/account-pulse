@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getClients, getManagers } from "@/lib/store";
 import { computePortfolio } from "@/lib/engine";
 import { serviceLabel } from "@/lib/services";
+import { formatMoney, fromUSD } from "@/lib/money";
 import { PageHeader } from "@/components/PageHeader";
 import { StatTile, Bar } from "@/components/ui";
 
@@ -74,7 +75,7 @@ export default async function WorkloadPage() {
                   <tr key={v.client.id} className="hover:bg-paper-soft">
                     <td className="px-5 py-3">
                       <Link href={`/clients/${v.client.id}`} className="font-medium hover:underline">{v.client.name}</Link>
-                      <div className="text-xs text-ink-faint">{v.client.accountManager} · {money(v.client.retainer)}/mo</div>
+                      <div className="text-xs text-ink-faint">{v.client.accountManager} · {formatMoney(v.client.retainer, v.client.currency)}/mo</div>
                     </td>
                     <td className="py-3 pr-4" style={{ minWidth: 140 }}>
                       <div className="flex items-center gap-2">
@@ -84,7 +85,7 @@ export default async function WorkloadPage() {
                     </td>
                     <td className="py-3 pr-4 tnum font-medium">{Math.round(w.usedPct * 100)}%</td>
                     <td className="py-3 pr-4 tnum">{w.outOfScopeHours ? `${w.outOfScopeHours} hrs` : "—"}</td>
-                    <td className="py-3 pr-4 tnum">{unpaidValue ? money(unpaidValue) : "—"}</td>
+                    <td className="py-3 pr-4 tnum">{unpaidValue ? formatMoney(fromUSD(unpaidValue, v.client.currency), v.client.currency) : "—"}</td>
                     <td className="px-5 py-3">
                       <span className={status.cls}>{status.label}</span>
                       {w.repeatedOutOfScope.length > 0 && (

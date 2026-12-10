@@ -9,12 +9,12 @@ describe("engine golden master", () => {
   const portfolio = computePortfolio(CLIENTS, MANAGERS);
   const byId = Object.fromEntries(portfolio.views.map((v) => [v.client.id, v]));
 
-  it("has the seven seed clients", () => {
-    expect(portfolio.views).toHaveLength(7);
+  it("has the twelve seed clients", () => {
+    expect(portfolio.views).toHaveLength(12);
   });
 
-  it("splits the book 3 green / 2 amber / 2 red", () => {
-    expect(portfolio.counts).toEqual({ green: 3, amber: 2, red: 2 });
+  it("splits the book 6 green / 3 amber / 3 red", () => {
+    expect(portfolio.counts).toEqual({ green: 6, amber: 3, red: 3 });
   });
 
   it("assigns the expected health band per client", () => {
@@ -26,6 +26,11 @@ describe("engine golden master", () => {
       meridian: "amber",
       kestrel: "red",
       northwind: "red",
+      abcoffee: "green",
+      vipshaadi: "green",
+      happyco: "amber",
+      costseg: "red",
+      lakeview: "green",
     };
     for (const [id, band] of Object.entries(expected)) {
       expect(byId[id].health.band, id).toBe(band);
@@ -41,6 +46,11 @@ describe("engine golden master", () => {
       meridian: "wins-scope",
       kestrel: "rescue",
       northwind: "escalate",
+      abcoffee: "expand",
+      vipshaadi: "convert",
+      happyco: "wins-scope",
+      costseg: "rescue",
+      lakeview: "expand",
     };
     for (const [id, kind] of Object.entries(expected)) {
       expect(byId[id].recommendation.kind, id).toBe(kind);

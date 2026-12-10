@@ -10,6 +10,7 @@ import { computeHealth } from "./health";
 import { computeWorkload } from "./workload";
 import { computeGaps, clientOpportunities, rankOpportunities } from "./opportunities";
 import { recommendAction } from "./actions";
+import { toUSD } from "../money";
 
 export { forecastClient } from "./forecast";
 export { computeHealth, performanceScore, deliveryScore } from "./health";
@@ -52,10 +53,11 @@ export function computePortfolio(
 
   const { scheduled } = rankOpportunities(clients, bands, managers);
 
+  // Portfolio totals normalise to USD so a mixed-currency book still sums.
   const retainerAtRisk = views
     .filter((v) => v.health.band !== "green")
-    .reduce((a, v) => a + v.client.retainer, 0);
-  const expansionReady = scheduled.reduce((a, o) => a + o.expectedValue, 0);
+    .reduce((a, v) => a + toUSD(v.client.retainer, v.client.currency), 0);
+  const expansionReady = scheduled.reduce((a, o) => a + toUSD(o.expectedValue, o.currency), 0);
   const unpaidHours = views.reduce((a, v) => a + v.workload.outOfScopeHours, 0);
 
   return { views, bands, counts, retainerAtRisk, expansionReady, unpaidHours, scheduled };

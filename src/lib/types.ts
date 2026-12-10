@@ -20,6 +20,9 @@ export interface ServiceMeta {
 
 export type Evidence = "strong" | "moderate" | "weak" | "none";
 
+/** Billing currency for a client. Figures are shown in this; portfolio totals normalise to USD. */
+export type Currency = "USD" | "INR";
+
 /** One service line for a client. Levels are in contracted "units/month". */
 export interface ClientService {
   key: ServiceKey;
@@ -90,7 +93,9 @@ export interface Client {
   name: string;
   industry: string;
   accountManager: string;
-  /** Monthly retainer, USD. */
+  /** Billing currency. Defaults to USD when absent. */
+  currency?: Currency;
+  /** Monthly retainer, in the client's currency. */
   retainer: number;
   /** Planned delivery hours per month (from the retainer). */
   plannedHours: number;
@@ -163,6 +168,8 @@ export interface Opportunity {
   clientId: string;
   clientName: string;
   accountManager: string;
+  /** Currency of this opportunity's amounts (the client's currency). */
+  currency: Currency;
   service: ServiceKey;
   serviceLabel: string;
   gapUnits: number;

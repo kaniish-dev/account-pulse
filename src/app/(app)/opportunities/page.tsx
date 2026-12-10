@@ -3,6 +3,7 @@ import { computePortfolio, rankOpportunities } from "@/lib/engine";
 import { PageHeader } from "@/components/PageHeader";
 import { StatTile, Tag } from "@/components/ui";
 import { SERVICE_ORDER, SERVICES } from "@/lib/services";
+import { formatMoney, toUSD } from "@/lib/money";
 import type { Opportunity } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,9 @@ export default async function OpportunitiesPage() {
   const { scheduled, all } = rankOpportunities(clients, portfolio.bands, managers);
 
   const scheduledKey = new Set(scheduled.map((o) => o.clientId + o.service));
-  const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
+  // Totals sum across currencies, so normalise to the USD base for the KPI tiles.
+  const usd = (n: number) => `$${Math.round(n).toLocaleString()}`;
+  const evUSD = (ops: Opportunity[]) => ops.reduce((a, o) => a + toUSD(o.expectedValue, o.currency), 0);
 
   function status(o: Opportunity): { label: string; cls: string } {
     if (scheduledKey.has(o.clientId + o.service)) return { label: "Scheduled", cls: "chip-red" };
@@ -21,7 +24,7 @@ export default async function OpportunitiesPage() {
     return { label: o.blockReason ?? "Blocked", cls: "chip-green" };
   }
 
-  const totalEV = all.filter((o) => !o.blocked).reduce((a, o) => a + o.expectedValue, 0);
+  const totalEV = evUSD(all.filter((o) => !o.blocked));
 
   return (
     <div className="animate-fade-in">
@@ -32,8 +35,8 @@ export default async function OpportunitiesPage() {
       />
 
       <div className="mb-7 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatTile label="Identified / mo" value={money(totalEV)} sub={`${all.filter((o) => !o.blocked).length} eligible gaps`} />
-        <StatTile label="Scheduled / mo" value={money(scheduled.reduce((a, o) => a + o.expectedValue, 0))} sub={`${scheduled.length} fit AM hours`} emphasis />
+        <StatTile label="Identified / mo" value={usd(totalEV)} sub={`${all.filter((o) => !o.blocked).length} eligible gaps`} />
+        <StatTile label="Scheduled / mo" value={usd(evUSD(scheduled))} sub={`${scheduled.length} fit AM hours`} emphasis />
         <StatTile label="Blocked" value={`${all.filter((o) => o.blocked).length}`} sub="Red or delivery-gap" />
         <StatTile label="Avg acceptance" value={`${Math.round((all.reduce((a, o) => a + o.acceptance, 0) / (all.length || 1)) * 100)}%`} sub="Rule-based estimate" />
       </div>
@@ -63,9 +66,9 @@ export default async function OpportunitiesPage() {
                       <div className="font-medium">{o.clientName}</div>
                       <div className="text-xs text-ink-faint">{o.serviceLabel} · {o.gapUnits} unit(s) · {o.accountManager}</div>
                     </td>
-                    <td className="py-3 pr-4 tnum">{money(o.monthlyPrice)}</td>
+                    <td className="py-3 pr-4 tnum">{formatMoney(o.monthlyPrice, o.currency)}</td>
                     <td className="py-3 pr-4 tnum" title={o.acceptanceReasons.join(" · ")}>{Math.round(o.acceptance * 100)}%</td>
-                    <td className="py-3 pr-4 tnum font-semibold">{money(o.expectedValue)}</td>
+                    <td className="py-3 pr-4 tnum font-semibold">{formatMoney(o.expectedValue, o.currency)}</td>
                     <td className="py-3 pr-4 tnum text-ink-faint">{Math.round(o.evPerHour)}</td>
                     <td className="px-5 py-3"><span className={st.cls}>{st.label}</span></td>
                   </tr>

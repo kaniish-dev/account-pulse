@@ -1,4 +1,5 @@
 import type { Band, WorkloadResult, Opportunity, Recommendation } from "../types";
+import { formatMoney } from "../money";
 
 /**
  * The decision table. Health band (rescue / retain / expand) crossed with
@@ -63,9 +64,10 @@ export function recommendAction(
     return {
       kind: "expand",
       label: `Pitch ${op.serviceLabel}`,
-      rationale: `Healthy with a clear adoption gap. Expected value $${Math.round(
-        op.expectedValue
-      ).toLocaleString()}/mo at ${Math.round(op.acceptance * 100)}% acceptance.`,
+      rationale: `Healthy with a clear adoption gap. Expected value ${formatMoney(
+        op.expectedValue,
+        op.currency
+      )}/mo at ${Math.round(op.acceptance * 100)}% acceptance.`,
       draftKind: "pitch",
     };
   }

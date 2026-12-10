@@ -14,6 +14,7 @@ import {
   recommendAction,
 } from "@/lib/engine";
 import { buildDraft } from "@/lib/drafts";
+import { formatMoney } from "@/lib/money";
 import { HealthChip, Bar, Sparkline, Tag } from "./ui";
 
 const DRAFT_TABS: { key: DraftKind; label: string }[] = [
@@ -86,7 +87,7 @@ export function ClientDetail({ client }: { client: Client }) {
     setTimeout(() => setRecorded(false), 2500);
   }
 
-  const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
+  const money = (n: number) => formatMoney(n, client.currency);
 
   return (
     <div className="animate-fade-in">

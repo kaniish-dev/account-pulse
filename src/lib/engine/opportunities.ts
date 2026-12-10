@@ -103,6 +103,7 @@ export function clientOpportunities(client: Client, band: Band): Opportunity[] {
       clientId: client.id,
       clientName: client.name,
       accountManager: client.accountManager,
+      currency: client.currency ?? "USD",
       service: svc.key,
       serviceLabel: serviceLabel(svc.key),
       gapUnits: adoptionGap,

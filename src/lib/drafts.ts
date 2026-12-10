@@ -1,4 +1,5 @@
 import type { Client, ClientView, DraftKind, ForecastResult, Opportunity } from "./types";
+import { formatMoney } from "./money";
 
 export interface Draft {
   title: string;
@@ -7,9 +8,6 @@ export interface Draft {
 
 function pct(n: number) {
   return `${Math.round(n * 100)}%`;
-}
-function money(n: number) {
-  return `$${Math.round(n).toLocaleString()}`;
 }
 function trend(client: Client) {
   const h = client.history;
@@ -83,7 +81,7 @@ ${am}`,
 
 Happy to keep helping with the recent requests${repeats ? ` around ${labelFor(repeats.service)}` : ""} — we want to say yes to these.
 
-For visibility: these fall outside the current retainer (${money(c.retainer)}/mo, ${c.plannedHours} hours), and this month they add up to about ${extra} hours of extra work. Rather than let that quietly eat into the plan, it makes sense to set it up properly as a small add-on so it gets the time it deserves.
+For visibility: these fall outside the current retainer (${formatMoney(c.retainer, c.currency)}/mo, ${c.plannedHours} hours), and this month they add up to about ${extra} hours of extra work. Rather than let that quietly eat into the plan, it makes sense to set it up properly as a small add-on so it gets the time it deserves.
 
 I'll send a short proposal so we can keep this moving without slowing the core work. Let me know if that works.
 
@@ -111,7 +109,7 @@ What we'd do
 • Fold it into the existing reporting so you see the impact against the same numbers.
 
 Commercials
-• Indicative add-on: ${money(op.monthlyPrice)}/mo.
+• Indicative add-on: ${formatMoney(op.monthlyPrice, op.currency)}/mo.
 • Based on comparable accounts, we'd expect this to land well (internal estimate: ${pct(op.acceptance)} fit).
 
 If it's useful I'll put a one-pager together with the specifics.
