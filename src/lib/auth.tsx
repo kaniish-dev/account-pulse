@@ -23,6 +23,32 @@ interface AuthState {
 const Ctx = createContext<AuthState | null>(null);
 const DEMO_KEY = "ap_demo_user";
 
+/** Turn a raw Firebase auth error into a short, human message. */
+function friendlyAuthError(err: unknown): Error {
+  const code =
+    typeof err === "object" && err && "code" in err ? String((err as { code: unknown }).code) : "";
+  const map: Record<string, string> = {
+    "auth/invalid-credential": "Email or password is incorrect.",
+    "auth/wrong-password": "Email or password is incorrect.",
+    "auth/user-not-found": "Email or password is incorrect.",
+    "auth/invalid-email": "That email address doesn't look right.",
+    "auth/email-already-in-use": "That email already has an account — sign in instead.",
+    "auth/weak-password": "Password should be at least 6 characters.",
+    "auth/popup-closed-by-user": "Google sign-in was cancelled.",
+    "auth/cancelled-popup-request": "Google sign-in was cancelled.",
+    "auth/popup-blocked": "Your browser blocked the Google popup. Allow popups and try again.",
+    "auth/account-exists-with-different-credential":
+      "This email is already registered with a different sign-in method.",
+    "auth/network-request-failed": "Network error — check your connection and try again.",
+    "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
+    "auth/operation-not-allowed": "This sign-in method isn't enabled in Firebase yet.",
+    "auth/unauthorized-domain": "This domain isn't authorized in Firebase Auth settings.",
+  };
+  return new Error(
+    map[code] ?? (err instanceof Error ? err.message : "Something went wrong. Please try again.")
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,7 +84,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInEmail = async (email: string, password: string) => {
     if (firebaseEnabled && auth) {
       const { signInWithEmailAndPassword } = await import("firebase/auth");
-      await signInWithEmailAndPassword(auth, email, password);
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (e) {
+        throw friendlyAuthError(e);
+      }
     } else {
       setDemo({ email, name: email.split("@")[0], mode: "demo" });
     }
@@ -67,7 +97,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signUpEmail = async (email: string, password: string) => {
     if (firebaseEnabled && auth) {
       const { createUserWithEmailAndPassword } = await import("firebase/auth");
-      await createUserWithEmailAndPassword(auth, email, password);
+      try {
+        await createUserWithEmailAndPassword(auth, email, password);
+      } catch (e) {
+        throw friendlyAuthError(e);
+      }
     } else {
       setDemo({ email, name: email.split("@")[0], mode: "demo" });
     }
@@ -76,7 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInGoogle = async () => {
     if (firebaseEnabled && auth) {
       const { GoogleAuthProvider, signInWithPopup } = await import("firebase/auth");
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (e) {
+        throw friendlyAuthError(e);
+      }
     } else {
       setDemo({ email: "demo@opositive.io", name: "Demo", mode: "demo" });
     }

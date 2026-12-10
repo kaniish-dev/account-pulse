@@ -33,6 +33,19 @@ export default function LoginPage() {
     }
   }
 
+  async function google() {
+    setBusy(true);
+    setError("");
+    try {
+      await signInGoogle();
+      router.replace("/");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not sign in with Google.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function demo() {
     setBusy(true);
     await signInDemo();
@@ -113,7 +126,7 @@ export default function LoginPage() {
           </div>
 
           <div className="space-y-2">
-            <button onClick={() => signInGoogle().then(() => router.replace("/"))} disabled={busy} className="btn-ghost w-full">
+            <button onClick={google} disabled={busy} className="btn-ghost w-full">
               Continue with Google
             </button>
             {!firebaseEnabled && (
