@@ -1,0 +1,77 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background: #fafafa;
+  color: #0a0a0a;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+}
+
+/* Numeric alignment for tables and KPIs */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+/* Thin scrollbar */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 10px; border: 2px solid #fafafa; }
+::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-paper-line bg-white shadow-card;
+  }
+  .card-pad { @apply p-5; }
+
+  .kicker {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors;
+  }
+  .btn-primary {
+    @apply btn bg-ink text-white hover:bg-ink-soft;
+  }
+  .btn-ghost {
+    @apply btn border border-paper-line bg-white text-ink hover:bg-paper-muted;
+  }
+
+  /* Health band chips — monochrome, distinguished by fill + glyph + label */
+  .chip { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  .chip-red { @apply chip bg-ink text-white; }
+  .chip-amber { @apply chip border border-ink-muted bg-paper-muted text-ink; }
+  .chip-green { @apply chip border border-paper-line bg-white text-ink; }
+
+  .hairline { @apply border-t border-paper-line; }
+
+  .inp {
+    @apply w-full rounded-lg border border-paper-line bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-ink;
+  }
+
+  .nav-link {
+    @apply flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/5 hover:text-white;
+  }
+  .nav-link-active {
+    @apply bg-white/10 text-white;
+  }
+}
+
+/* Accent bar for cards, shade encodes band */
+.accent { width: 3px; border-radius: 3px; }
+.accent-red { background: #0a0a0a; }
+.accent-amber { background: #a1a1aa; }
+.accent-green { background: #e4e4e7; }
