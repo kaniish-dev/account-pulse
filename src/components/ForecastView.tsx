@@ -28,7 +28,7 @@ function fmtMonth(m: string) {
 }
 
 export function ForecastView({ clients }: { clients: Client[] }) {
-  const [id, setId] = useState(clients.find((c) => c.id === "kestrel") ? "kestrel" : clients[0].id);
+  const [id, setId] = useState(clients.find((c) => c.id === "costseg") ? "costseg" : clients[0].id);
   const client = clients.find((c) => c.id === id)!;
   const f = useMemo(() => forecastClient(client), [client]);
   const allForecasts = useMemo(() => clients.map((c) => ({ c, f: forecastClient(c) })), [clients]);

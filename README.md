@@ -61,8 +61,8 @@ and action, and the forecast says it needs more data.
 ## Demo script (≈3 min)
 
 1. **Portfolio** — one red, one amber, two+ green; KPIs (retainer at risk, expansion ready, unpaid hours).
-2. **Forecasting → Kestrel Tyres** — sudden drop, **drift detected**, range flagged **unreliable**, self-correction beats the equal-weight baseline.
-3. **Client → PawPrint** — 3× free schema requests → **convert to a paid add-on**; generate the pitch live.
+2. **Forecasting → Cost Segregation** — sudden drop, **drift detected**, range flagged **unreliable**, self-correction beats the equal-weight baseline.
+3. **Client → Vip Shaadi** — 3× free city-page requests → **convert to a paid add-on**; generate the pitch live.
 4. **Client → any** — drag an account-manager slider and watch the **score, action and draft** update instantly.
 5. **Add client** — onboard a new account, upload a KPI sheet or connect GA4/GSC, and watch it land in the portfolio.
 

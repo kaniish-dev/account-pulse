@@ -30,4 +30,4 @@ create policy "read clients"  on ap_clients  for select using (auth.role() = 'au
 create policy "read outcomes" on ap_outcomes for select using (auth.role() = 'authenticated');
 
 -- To seed the sample clients, POST them from the app's seed, or insert JSON here:
--- insert into ap_clients (id, data) values ('aurora', '{ ... }'::jsonb) on conflict (id) do update set data = excluded.data;
+-- insert into ap_clients (id, data) values ('abcoffee', '{ ... }'::jsonb) on conflict (id) do update set data = excluded.data;

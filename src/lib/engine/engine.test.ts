@@ -9,23 +9,16 @@ describe("engine golden master", () => {
   const portfolio = computePortfolio(CLIENTS, MANAGERS);
   const byId = Object.fromEntries(portfolio.views.map((v) => [v.client.id, v]));
 
-  it("has the twelve seed clients", () => {
-    expect(portfolio.views).toHaveLength(12);
+  it("has the five seed clients", () => {
+    expect(portfolio.views).toHaveLength(5);
   });
 
-  it("splits the book 6 green / 3 amber / 3 red", () => {
-    expect(portfolio.counts).toEqual({ green: 6, amber: 3, red: 3 });
+  it("splits the book 3 green / 1 amber / 1 red", () => {
+    expect(portfolio.counts).toEqual({ green: 3, amber: 1, red: 1 });
   });
 
   it("assigns the expected health band per client", () => {
     const expected: Record<string, string> = {
-      aurora: "green",
-      bloom: "green",
-      pawprint: "green",
-      vertex: "amber",
-      meridian: "amber",
-      kestrel: "red",
-      northwind: "red",
       abcoffee: "green",
       vipshaadi: "green",
       happyco: "amber",
@@ -39,13 +32,6 @@ describe("engine golden master", () => {
 
   it("recommends the expected action per client", () => {
     const expected: Record<string, string> = {
-      aurora: "expand",
-      bloom: "expand",
-      pawprint: "convert",
-      vertex: "wins",
-      meridian: "wins-scope",
-      kestrel: "rescue",
-      northwind: "escalate",
       abcoffee: "expand",
       vipshaadi: "convert",
       happyco: "wins-scope",
@@ -57,8 +43,8 @@ describe("engine golden master", () => {
     }
   });
 
-  it("detects drift on Kestrel and flags the forecast range unreliable", () => {
-    const f = forecastClient(byId.kestrel.client);
+  it("detects drift on Cost Segregation and flags the forecast range unreliable", () => {
+    const f = forecastClient(byId.costseg.client);
     expect(f.driftDetected).toBe(true);
     expect(f.driftMonth).not.toBeNull();
     expect(f.reliable).toBe(false);
@@ -78,7 +64,7 @@ describe("engine golden master", () => {
   });
 
   it("is deterministic (same input, same forecast)", () => {
-    expect(forecastClient(byId.aurora.client)).toEqual(forecastClient(byId.aurora.client));
+    expect(forecastClient(byId.abcoffee.client)).toEqual(forecastClient(byId.abcoffee.client));
   });
 
   it("matches the committed golden snapshot", () => {
