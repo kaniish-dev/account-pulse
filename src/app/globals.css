@@ -19,10 +19,11 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "ss01";
 }
 
-/* Numeric alignment for tables and KPIs */
+/* Numeric alignment for tables and KPIs — Inter with equal-width digits
+   (plain zeros, unlike the dotted zero of a mono font). */
 .tnum {
   font-variant-numeric: tabular-nums;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
 }
 
 /* Thin scrollbar */
