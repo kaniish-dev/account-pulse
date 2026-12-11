@@ -124,10 +124,10 @@ export const CLIENTS: Client[] = [
   {
     id: "happyco",
     name: "Happy Co.",
-    industry: "Home & lifestyle D2C (India)",
+    industry: "Home & lifestyle D2C (US)",
     accountManager: "Dan Osei",
-    currency: "INR",
-    retainer: 175000,
+    currency: "USD",
+    retainer: 2100,
     plannedHours: 32,
     hoursUsed: 39,
     monthlyTarget: 15000,
@@ -144,12 +144,12 @@ export const CLIENTS: Client[] = [
       lastContactDays: 12,
     },
     services: [
-      { key: "content", contracted: 6, delivered: 5, expected: 6, pricePerUnit: 12000, pitchHours: 3, evidence: "none", asks: 0 },
-      { key: "offpage", contracted: 2, delivered: 2, expected: 3, pricePerUnit: 9000, pitchHours: 2, evidence: "moderate", asks: 0 },
+      { key: "content", contracted: 6, delivered: 5, expected: 6, pricePerUnit: 145, pitchHours: 3, evidence: "none", asks: 0 },
+      { key: "offpage", contracted: 2, delivered: 2, expected: 3, pricePerUnit: 110, pitchHours: 2, evidence: "moderate", asks: 0 },
     ],
     requests: [
-      { id: "hap-1", date: "2026-10-22", text: "Can you write the festive gifting landing page?", service: "content", estimatedHours: 3, inScope: false },
-      { id: "hap-2", date: "2026-11-09", text: "Need a blog on Diwali home-decor trends this week.", service: "content", estimatedHours: 3, inScope: false },
+      { id: "hap-1", date: "2026-10-22", text: "Can you write the holiday gifting landing page?", service: "content", estimatedHours: 3, inScope: false },
+      { id: "hap-2", date: "2026-11-09", text: "Need a blog on holiday home-decor trends this week.", service: "content", estimatedHours: 3, inScope: false },
     ],
   },
   {
