@@ -110,7 +110,7 @@ What we'd do
 
 Commercials
 • Indicative add-on: ${formatMoney(op.monthlyPrice, op.currency)}/mo.
-• Based on comparable accounts, we'd expect this to land well (internal estimate: ${pct(op.acceptance)} fit).
+• Based on comparable accounts and observed gaps, we expect strong adoption across priority search queries.
 
 If it's useful I'll put a one-pager together with the specifics.
 

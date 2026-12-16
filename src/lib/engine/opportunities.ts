@@ -36,35 +36,39 @@ export function acceptanceProbability(
 ): { prob: number; reasons: string[] } {
   const svc = client.services.find((s) => s.key === serviceKey)!;
   let p = 15;
-  const reasons: string[] = ["Base 15%"];
+  const reasons: string[] = [];
 
   if (band === "green") {
     p += 20;
-    reasons.push("Green health +20");
+    reasons.push("Healthy account (Green band)");
   } else if (band === "amber") {
     p += 5;
-    reasons.push("Amber health +5");
+    reasons.push("Watchlist account (Amber band)");
   }
 
   if (svc.evidence === "strong") {
     p += 20;
-    reasons.push("Strong evidence +20");
+    reasons.push(svc.evidenceNote ?? "Strong audit & visibility evidence");
   } else if (svc.evidence === "moderate") {
     p += 10;
-    reasons.push("Moderate evidence +10");
+    reasons.push(svc.evidenceNote ?? "Moderate opportunity evidence");
   }
 
   if (svc.asks >= 3) {
     p += 25;
-    reasons.push(`Asked ${svc.asks}× +25`);
+    reasons.push(`Client requested ${svc.asks}× recently`);
   } else if (svc.asks >= 1) {
     p += 10;
-    reasons.push(`Asked ${svc.asks}× +10`);
+    reasons.push(`Client requested ${svc.asks}× recently`);
   }
 
   if (svc.contracted > 0) {
     p += 10;
-    reasons.push("Already buys it +10");
+    reasons.push("Existing active service");
+  }
+
+  if (reasons.length === 0) {
+    reasons.push("Identified service scope gap");
   }
 
   p = Math.max(5, Math.min(85, p));

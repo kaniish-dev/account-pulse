@@ -18,10 +18,6 @@ export default async function OpportunitiesPage() {
 
   const totalEvUsd = evUSD(all.filter((o) => !o.blocked));
   const scheduledEvUsd = evUSD(scheduled);
-  const avgAcceptancePct = Math.round(
-    (all.reduce((a, o) => a + o.acceptance, 0) / (all.length || 1)) * 100
-  );
-
   return (
     <div className="animate-fade-in">
       <PageHeader
@@ -39,7 +35,6 @@ export default async function OpportunitiesPage() {
         eligibleCount={all.filter((o) => !o.blocked).length}
         scheduledCount={scheduled.length}
         blockedCount={all.filter((o) => o.blocked).length}
-        avgAcceptancePct={avgAcceptancePct}
       />
     </div>
   );

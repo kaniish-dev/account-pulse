@@ -67,7 +67,7 @@ export function recommendAction(
       rationale: `Healthy with a clear adoption gap. Expected value ${formatMoney(
         op.expectedValue,
         op.currency
-      )}/mo at ${Math.round(op.acceptance * 100)}% acceptance.`,
+      )}/mo.`,
       draftKind: "pitch",
     };
   }

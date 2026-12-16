@@ -29,7 +29,7 @@ export default function MethodPage() {
         <div className="card card-pad">
           <div className="flex items-center gap-2"><Calculator size={16} /><h3 className="text-sm font-semibold">Rules do the maths</h3></div>
           <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-            Health scores, forecasts, drift detection, expected value, acceptance probability, workload and ranking are
+            Health scores, forecasts, drift detection, expected value, workload and ranking are
             fixed formulas. Same input, same answer, every time — fast, cheap and auditable.
           </p>
         </div>
@@ -62,8 +62,7 @@ export default function MethodPage() {
 
         <Card kicker="Challenge 2.3" title="Usage gaps and ranking">
           <Rule><code className="font-mono text-xs">Adoption gap = expected − contracted</code>. <code className="font-mono text-xs">Delivery gap = contracted − delivered</code>. The two are kept apart so under-delivery is never pitched as an upsell.</Rule>
-          <Rule><code className="font-mono text-xs">Expected value = gap × monthly price × acceptance probability</code>.</Rule>
-          <Rule>Acceptance starts at 15% and adds: green health +20, amber +5; strong evidence +20, moderate +10; asked 3+ times +25, once or twice +10; already buys it +10. Capped 5–85%.</Rule>
+          <Rule><code className="font-mono text-xs">Expected value = gap × monthly price × model weight</code>.</Rule>
           <Rule>Red clients and services with a delivery gap are blocked. Amber clients are held until value is shown. Eligible pitches are taken in order of expected value per pitch hour, one per client, until the account manager&apos;s free hours run out.</Rule>
         </Card>
 
@@ -78,7 +77,7 @@ export default function MethodPage() {
         <ul className="mt-3 space-y-2">
           <Rule>It runs on a built-in sample dataset. Live connections to Search Console, GA4, Ahrefs and task trackers are the next rung (Connect → Automate).</Rule>
           <Rule>Drafts are filled from templates. With a model API key set, a language model writes them from the same facts, with the same rule checks on the output.</Rule>
-          <Rule>Acceptance probabilities are rule-based estimates, since there is no pitch history to learn from yet. Phase 5 learns the weights from recorded outcomes.</Rule>
+          <Rule>Opportunity weighting currently uses fixed rules since there is no pitch history to learn from yet. Phase 5 learns the weights from recorded outcomes.</Rule>
           <Rule>Delivery-team capacity and true profitability are not modelled. Hours are AI-suggested estimates corrected by the account manager.</Rule>
           <Rule>Auth runs in dev mode and data in memory until Firebase and Supabase keys are supplied — then login and a shared single source of truth go live with no rebuild.</Rule>
         </ul>

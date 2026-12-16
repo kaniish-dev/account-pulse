@@ -9,7 +9,7 @@ import { SERVICES, SERVICE_ORDER } from "@/lib/services";
 import { formatINR } from "@/lib/money";
 import { StatTile, Tag } from "./ui";
 
-type OppFilter = "all" | "eligible" | "scheduled" | "blocked" | "high_accept";
+type OppFilter = "all" | "eligible" | "scheduled" | "blocked";
 
 export function OpportunitiesView({
   opportunities,
@@ -20,7 +20,6 @@ export function OpportunitiesView({
   eligibleCount,
   scheduledCount,
   blockedCount,
-  avgAcceptancePct,
 }: {
   opportunities: Opportunity[];
   scheduledKeys: string[];
@@ -30,7 +29,6 @@ export function OpportunitiesView({
   eligibleCount: number;
   scheduledCount: number;
   blockedCount: number;
-  avgAcceptancePct: number;
 }) {
   const [filter, setFilter] = useState<OppFilter>("all");
   const [selectedKey, setSelectedKey] = useState<string | null>(
@@ -50,7 +48,6 @@ export function OpportunitiesView({
       if (filter === "eligible") return !o.blocked;
       if (filter === "scheduled") return scheduledSet.has(k);
       if (filter === "blocked") return o.blocked;
-      if (filter === "high_accept") return o.acceptance >= 0.5 && !o.blocked;
       return true;
     });
   }, [opportunities, filter, scheduledSet]);
@@ -126,11 +123,11 @@ export function OpportunitiesView({
           onClick={() => toggle("blocked")}
         />
         <StatTile
-          label="Avg acceptance"
-          value={`${avgAcceptancePct}%`}
-          sub="High-fit conversion"
-          active={filter === "high_accept"}
-          onClick={() => toggle("high_accept")}
+          label="Total gaps"
+          value={`${opportunities.length}`}
+          sub={`Across ${clients.length} accounts`}
+          active={filter === "all"}
+          onClick={() => setFilter("all")}
         />
       </div>
 
@@ -163,7 +160,6 @@ export function OpportunitiesView({
                 <tr className="border-b border-paper-line text-left font-mono text-[11px] uppercase tracking-wider text-ink-faint">
                   <th className="px-5 py-2.5 font-semibold">Client / service</th>
                   <th className="py-2.5 pr-4 font-semibold tnum">Price/mo</th>
-                  <th className="py-2.5 pr-4 font-semibold tnum">Accept.</th>
                   <th className="py-2.5 pr-4 font-semibold tnum">EV/mo</th>
                   <th className="py-2.5 pr-4 font-semibold tnum">EV/hr</th>
                   <th className="px-5 py-2.5 font-semibold">Status</th>
@@ -193,9 +189,6 @@ export function OpportunitiesView({
                         </div>
                       </td>
                       <td className="py-3 pr-4 tnum">{formatINR(o.monthlyPrice, o.currency)}</td>
-                      <td className="py-3 pr-4 tnum" title={o.acceptanceReasons.join(" · ")}>
-                        {Math.round(o.acceptance * 100)}%
-                      </td>
                       <td className="py-3 pr-4 tnum font-semibold">
                         {formatINR(o.expectedValue, o.currency)}
                       </td>
@@ -210,7 +203,7 @@ export function OpportunitiesView({
                 })}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-5 py-10 text-center text-sm text-ink-faint">
+                    <td colSpan={5} className="px-5 py-10 text-center text-sm text-ink-faint">
                       No matching opportunities in this filter.
                     </td>
                   </tr>
@@ -239,7 +232,7 @@ export function OpportunitiesView({
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 rounded-xl border border-paper-border bg-paper-soft p-3 font-mono text-xs">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-paper-border bg-paper-soft p-3 font-mono text-xs">
                 <div>
                   <div className="text-[10px] text-ink-faint">ADD-ON PRICE</div>
                   <div className="font-bold text-ink tnum">
@@ -250,12 +243,6 @@ export function OpportunitiesView({
                   <div className="text-[10px] text-ink-faint">EXPECTED VALUE</div>
                   <div className="font-bold text-[#16A34A] tnum">
                     {formatINR(selectedOpp.expectedValue, selectedOpp.currency)}/mo
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-ink-faint">ACCEPTANCE</div>
-                  <div className="font-bold text-ink tnum">
-                    {Math.round(selectedOpp.acceptance * 100)}%
                   </div>
                 </div>
               </div>

@@ -267,7 +267,7 @@ export async function answerWithPulse(params: {
   if (/\b(upsell|cross-sell|cross sell|pitch|opportunity|opportunities|expansion|revenue)\b/i.test(lower)) {
     const list = focused ? focused.opportunities : snap.opps.all;
     const lines = list.slice(0, 7).map((o) => {
-      const st = o.blocked ? `Blocked (${o.blockReason})` : `${Math.round(o.acceptance * 100)}% acceptance`;
+      const st = o.blocked ? `Blocked (${o.blockReason})` : `${formatINR(o.evPerHour, o.currency)}/h EV`;
       return `• **${o.clientName} — ${o.serviceLabel}** (+${o.gapUnits} unit): Price **${formatINR(o.monthlyPrice, o.currency)}/mo** · EV **${formatINR(o.expectedValue, o.currency)}/mo** · ${st}`;
     });
     return {
