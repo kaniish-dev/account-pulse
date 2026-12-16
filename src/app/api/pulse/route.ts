@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { answerWithPulse } from "@/lib/pulseAssistant";
+import { answerWithPulse, type PulseHistoryTurn } from "@/lib/pulseAssistant";
 import { readOpsState, writeOpsState } from "@/lib/opsStore";
 
 export const runtime = "nodejs";
@@ -10,6 +10,7 @@ export async function POST(req: Request) {
     const body = (await req.json()) as {
       question?: string;
       focusClientId?: string;
+      history?: PulseHistoryTurn[];
     };
     const question = String(body.question || "").trim();
     if (!question) {
@@ -19,27 +20,29 @@ export async function POST(req: Request) {
     const reply = await answerWithPulse({
       question,
       focusClientId: body.focusClientId,
+      history: body.history,
     });
 
-    // Record zero-token deterministic usage in AI Cost Governance log
+    // Record usage in AI Cost Governance log without blocking response unnecessarily
     const ops = await readOpsState();
+    const tok = reply.tokensUsed;
     ops.aiUsageLogs = [
       {
         id: `ai_pulse_${Date.now()}`,
-        provider: "Deterministic Engine",
-        model: "pulse-workspace-rag-v1",
+        provider: tok?.provider ?? "Pulse Brain",
+        model: tok?.model ?? "pulse-brain-v2",
         operation: `Pulse Chat: ${question.slice(0, 60)}`,
-        clientId: body.focusClientId || "portfolio",
-        inputTokens: 0,
-        outputTokens: 0,
-        costUsd: 0,
-        cacheHit: true,
-        fallbackUsed: true,
+        clientId: reply.resolvedClientId || body.focusClientId || "portfolio",
+        inputTokens: tok?.input ?? 0,
+        outputTokens: tok?.output ?? 0,
+        costUsd: tok ? Number(((tok.input * 0.0000008 + tok.output * 0.000004)).toFixed(6)) : 0,
+        cacheHit: !tok,
+        fallbackUsed: !tok,
         timestamp: new Date().toISOString(),
       },
       ...ops.aiUsageLogs,
     ].slice(0, 120);
-    await writeOpsState(ops);
+    writeOpsState(ops).catch(() => {});
 
     return NextResponse.json({ ok: true, ...reply });
   } catch (err) {

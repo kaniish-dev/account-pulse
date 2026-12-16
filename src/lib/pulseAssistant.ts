@@ -1,12 +1,18 @@
 /**
- * Pulse — Workspace Knowledge & Chat Engine
+ * Pulse Brain v2 — Multi-Turn Workspace Intelligence & Reasoning Engine
  *
- * Answers questions across every module of Account Pulse using verified live
- * workspace state (Client Health, Scope Master, Implementation 2-week impact,
- * WOW/MOM Reports, Upsell/Cross-Sell, Workload/Profitability, SEO/GEO/Reddit
- * Forecasting, Account Managers, and live Integrations).
+ * Combines:
+ * 1. A local, deterministic multi-turn Reasoning Engine (0 external tokens required)
+ *    capable of coreference resolution, multi-client comparisons, rankings, score
+ *    diagnostics, WOW/MOM & query breakdowns, client drafts, scope/2-week impact,
+ *    team ops/BGO workflows, profitability (INR), and SEO/GEO/Reddit forecasts.
+ * 2. Optional live Claude / OpenAI synthesis grounded strictly in verified live
+ *    workspace facts when ANTHROPIC_API_KEY or OPENAI_API_KEY is configured.
  */
+import { buildDraft } from "./drafts";
 import { computePortfolio, forecastClient, rankOpportunities } from "./engine";
+import { computeBlueprintHealth } from "./blueprintHealth";
+import { performanceScore } from "./engine";
 import { REDDIT_PERFORMANCE_BY_CLIENT } from "./data/sepDetails";
 import { formatINR, toINR } from "./money";
 import { readOpsState } from "./opsStore";
@@ -24,12 +30,20 @@ export interface PulseLink {
   href: string;
 }
 
+export interface PulseHistoryTurn {
+  role: "user" | "assistant" | "pulse";
+  text: string;
+}
+
 export interface PulseReply {
   answer: string;
   highlights: { label: string; value: string }[];
   links: PulseLink[];
   suggestedFollowUps: string[];
-  mode: "Deterministic Engine" | "LLM Assisted";
+  mode: "Pulse Brain" | "Claude AI" | "OpenAI";
+  resolvedClientId?: string | null;
+  reasoningSummary?: string;
+  tokensUsed?: { input: number; output: number; model: string; provider: string };
 }
 
 async function gatherWorkspaceSnapshot() {
@@ -58,9 +72,7 @@ async function gatherWorkspaceSnapshot() {
       (i) => i.clientId === c.id && i.period === "2026-12"
     );
     const scopePlanned = scopeItems.reduce((s, i) => s + (i.plannedQuantity ?? 0), 0);
-    const scopeCompleted = scopeStore.items
-      .filter((i) => i.clientId === c.id && i.period === "2026-12")
-      .reduce((s, i) => s + (i.completedQuantity ?? 0), 0);
+    const scopeCompleted = scopeItems.reduce((s, i) => s + (i.completedQuantity ?? 0), 0);
     const imps = scopeStore.implementations.filter((i) => i.clientId === c.id);
     const wow = ops.wowMomReports.find((r) => r.clientId === c.id && r.cadence === "WOW") ?? null;
     const mom = ops.wowMomReports.find((r) => r.clientId === c.id && r.cadence === "MOM") ?? null;
@@ -71,11 +83,20 @@ async function gatherWorkspaceSnapshot() {
     const revPerHrInr = v.workload.usedHours > 0 ? retainerInr / v.workload.usedHours : 0;
     const keywords = ops.keywordsByClient[c.id] ?? [];
     const clientOpps = opps.all.filter((o) => o.clientId === c.id);
+    const seoScore = performanceScore(c, fc);
+    const blueprintHealth = computeBlueprintHealth({
+      clientId: c.id,
+      seoScore,
+      bgoDimensions: ops.bgoScoresByClient[c.id] ?? ops.bgoScoresByClient.lakeview ?? [],
+      implementationItems: ops.implementationByClient[c.id] ?? [],
+      config: ops.healthConfig,
+    });
 
     return {
       client: c,
       retainerInr,
       view: v,
+      blueprintHealth,
       scopeItems,
       scopePlanned,
       scopeCompleted,
@@ -89,6 +110,8 @@ async function gatherWorkspaceSnapshot() {
       keywords,
       opportunities: clientOpps,
       authority: ops.authorityByClient[c.id] ?? null,
+      workflows: ops.workflowTasks.filter((w) => w.clientId === c.id),
+      commsDrafts: ops.communicationLogs.filter((d) => d.clientId === c.id),
     };
   });
 
@@ -108,50 +131,375 @@ async function gatherWorkspaceSnapshot() {
   };
 }
 
-function findMentionedClient(
-  query: string,
-  focusClientId: string | undefined,
-  summaries: Awaited<ReturnType<typeof gatherWorkspaceSnapshot>>["clientSummaries"]
-) {
-  const lower = query.toLowerCase();
-  const matched = summaries.find((s) => {
-    const id = s.client.id.toLowerCase();
-    const name = s.client.name.toLowerCase();
-    return (
-      lower.includes(name) ||
-      lower.includes(id) ||
-      (id === "vipshaadi" && (lower.includes("vip") || lower.includes("shaddi") || lower.includes("shaadi"))) ||
-      (id === "costseg" && (lower.includes("cost seg") || lower.includes("costseg"))) ||
-      (id === "abcoffee" && (lower.includes("ab coffee") || lower.includes("abcoffee") || lower.includes("coffee"))) ||
-      (id === "lakeview" && lower.includes("lakeview")) ||
-      (id === "happyco" && (lower.includes("happy") || lower.includes("happyco")))
-    );
-  });
-  if (matched) return matched;
-  if (focusClientId && focusClientId !== "all") {
-    return summaries.find((s) => s.client.id === focusClientId) ?? null;
-  }
-  return null;
+type Snapshot = Awaited<ReturnType<typeof gatherWorkspaceSnapshot>>;
+type ClientSummary = Snapshot["clientSummaries"][number];
+
+function matchesClientName(text: string, s: ClientSummary): boolean {
+  const lower = text.toLowerCase();
+  const id = s.client.id.toLowerCase();
+  const name = s.client.name.toLowerCase();
+  return (
+    lower.includes(name) ||
+    lower.includes(id) ||
+    (id === "vipshaadi" && /\b(vip|shaddi|shaadi|vipshaadi)\b/i.test(lower)) ||
+    (id === "costseg" && /\b(cost\s*seg|costseg|segregation)\b/i.test(lower)) ||
+    (id === "abcoffee" && /\b(ab\s*coffee|abcoffee|coffee)\b/i.test(lower)) ||
+    (id === "lakeview" && /\b(lakeview|terrace)\b/i.test(lower)) ||
+    (id === "happyco" && /\b(happy|happyco)\b/i.test(lower))
+  );
 }
 
-export async function answerWithPulse(params: {
-  question: string;
-  focusClientId?: string;
-}): Promise<PulseReply> {
-  const q = params.question.trim();
-  const lower = q.toLowerCase();
-  const snap = await gatherWorkspaceSnapshot();
-  const focused = findMentionedClient(q, params.focusClientId, snap.clientSummaries);
+function resolveClientContext(
+  query: string,
+  focusClientId: string | undefined,
+  history: PulseHistoryTurn[],
+  summaries: ClientSummary[]
+): {
+  mentioned: ClientSummary[];
+  focused: ClientSummary | null;
+  inferredFromHistory: boolean;
+} {
+  const mentioned = summaries.filter((s) => matchesClientName(query, s));
+  if (mentioned.length > 0) {
+    return { mentioned, focused: mentioned[0], inferredFromHistory: false };
+  }
 
-  // 1. Account Managers & Ownership queries
-  if (/\b(ams?|account managers?|managers?|owners?|team|who handles|kis|kon)\b/i.test(lower)) {
-    const lines = snap.clientSummaries.map(
-      (s) =>
-        `• **${s.client.name}** → **${s.client.accountManager}** (${s.client.industry}, health ${s.view.health.score}/100 · ${s.view.health.band.toUpperCase()})`
-    );
-    const managerNames = snap.managers.map((m) => `${m.name} (${m.freeHours}h free)`).join(", ");
+  // Check if user explicitly selected a client filter
+  if (focusClientId && focusClientId !== "all") {
+    const picked = summaries.find((s) => s.client.id === focusClientId) ?? null;
+    if (picked) return { mentioned: [], focused: picked, inferredFromHistory: false };
+  }
+
+  // Multi-turn coreference: resolve pronoun / follow-up context from previous turns
+  const hasPronounOrFollowUp =
+    /\b(it|its|them|they|their|this|that|this account|this client|uska|uski|uske|iske|unka|woh|ye|same|next step|why|more details|elaborate|draft)\b/i.test(
+      query
+    ) || query.trim().split(/\s+/).length <= 5;
+
+  if (hasPronounOrFollowUp && history.length > 0) {
+    for (let i = history.length - 1; i >= Math.max(0, history.length - 6); i--) {
+      const hit = summaries.filter((s) => matchesClientName(history[i].text, s));
+      if (hit.length === 1) {
+        return { mentioned: [], focused: hit[0], inferredFromHistory: true };
+      }
+    }
+  }
+
+  return { mentioned: [], focused: null, inferredFromHistory: false };
+}
+
+function buildDeterministicReply(
+  q: string,
+  snap: Snapshot,
+  ctx: ReturnType<typeof resolveClientContext>
+): PulseReply {
+  const lower = q.toLowerCase();
+  const { mentioned, focused, inferredFromHistory } = ctx;
+
+  const contextNote = focused
+    ? inferredFromHistory
+      ? `Resolved follow-up context → ${focused.client.name} (${focused.client.accountManager})`
+      : `Focused on ${focused.client.name} (${focused.client.accountManager})`
+    : `Analyzed all ${snap.clients.length} active accounts across live workspace modules`;
+
+  // 0. Greetings / Who are you / Help
+  if (
+    /^(hi|hello|hey|hii|namaste|good morning|good evening|who are you|help|what can you do|capabilities)\b/i.test(
+      lower
+    ) &&
+    q.trim().split(/\s+/).length <= 6
+  ) {
     return {
-      answer: `Here is the active Account Manager roster and client ownership:\n\n**Active AMs (${snap.managers.length}):** ${managerNames}\n\n**Client Assignments:**\n${lines.join("\n")}`,
+      answer: `### Hello! I'm **Pulse** — your Account Pulse AI Copilot\n\nI read live state across all modules so you can ask natural questions, follow up across turns, compare clients, or draft ready-to-send client updates.\n\n**Try asking me to:**\n- **Diagnose health & risks:** *"Why is Cost Segregation red and what should Rajat do first?"*\n- **Compare accounts:** *"Compare VIP Shaadi and AB Coffee across health, scope & margin"*\n- **Inspect WOW/MOM & Queries:** *"Show Lakeview Terrace top queries and WOW clicks"*\n- **Track Scope & 2-Week Impact:** *"Which implementations are pending client push?"*\n- **Compose client messages:** *"Draft a rescue plan / wins update / upsell pitch for Happy Co."*`,
+      highlights: [
+        { label: "Active Accounts", value: `${snap.clients.length}` },
+        { label: "Healthy / Watch / Risk", value: `${snap.portfolio.counts.green} / ${snap.portfolio.counts.amber} / ${snap.portfolio.counts.red}` },
+        { label: "Unpaid Hours", value: `${snap.portfolio.unpaidHours}h` },
+      ],
+      links: [
+        { label: "Client Health", href: "/" },
+        { label: "Scope Master", href: "/scope" },
+        { label: "Reports & PPTX", href: "/reports" },
+      ],
+      suggestedFollowUps: [
+        "Compare all 5 clients in a summary table",
+        "Why is Cost Segregation at risk?",
+        "Draft an upsell pitch for AB Coffee",
+      ],
+      mode: "Pulse Brain",
+      resolvedClientId: focused?.client.id ?? null,
+      reasoningSummary: contextNote,
+    };
+  }
+
+  // 1. Multi-Client Comparison OR Portfolio Comparison / Ranking Table
+  const wantsCompare =
+    mentioned.length >= 2 ||
+    /\b(compare|comparison|vs\b|versus|rank|ranking|table|sabse|best|worst|highest|lowest|top\s*client|most\s*(risk|profitable|unpaid|behind|healthy))\b/i.test(
+      lower
+    );
+
+  if (wantsCompare) {
+    let rows = mentioned.length >= 2 ? [...mentioned] : [...snap.clientSummaries];
+
+    if (/\b(profit|margin|contribution|retainer|revenue)\b/i.test(lower)) {
+      rows.sort((a, b) => b.grossContributionInr - a.grossContributionInr);
+    } else if (/\b(unpaid|overrun|hours|leakage)\b/i.test(lower)) {
+      rows.sort((a, b) => b.view.workload.outOfScopeHours - a.view.workload.outOfScopeHours);
+    } else if (/\b(scope|deliver|behind)\b/i.test(lower)) {
+      const pct = (x: ClientSummary) => (x.scopePlanned > 0 ? x.scopeCompleted / x.scopePlanned : 1);
+      rows.sort((a, b) => pct(a) - pct(b));
+    } else if (/\b(worst|risk|red|lowest)\b/i.test(lower)) {
+      rows.sort((a, b) => a.view.health.score - b.view.health.score);
+    } else {
+      rows.sort((a, b) => b.view.health.score - a.view.health.score);
+    }
+
+    const tableHeader = `| Client | AM | Health | Retainer / mo | Scope (Dec) | Unpaid Hrs | Gross Contrib |\n| :--- | :--- | :---: | :---: | :---: | :---: | :---: |`;
+    const tableLines = rows.map((s) => {
+      const pct = s.scopePlanned > 0 ? Math.round((s.scopeCompleted / s.scopePlanned) * 100) : 0;
+      return `| **${s.client.name}** | ${s.client.accountManager} | ${s.view.health.score}/100 (${s.view.health.band.toUpperCase()}) | ${formatINR(s.retainerInr)} | ${s.scopeCompleted}/${s.scopePlanned} (${pct}%) | ${s.view.workload.outOfScopeHours}h | ${formatINR(s.grossContributionInr)} |`;
+    });
+
+    const topHealth = [...snap.clientSummaries].sort((a, b) => b.view.health.score - a.view.health.score)[0];
+    const topRisk = [...snap.clientSummaries].sort((a, b) => a.view.health.score - b.view.health.score)[0];
+    const topContrib = [...snap.clientSummaries].sort((a, b) => b.grossContributionInr - a.grossContributionInr)[0];
+
+    return {
+      answer: `### ${mentioned.length >= 2 ? `Side-by-Side Comparison (${rows.map((r) => r.client.name).join(" vs ")})` : "Portfolio Comparison & Ranking"}\n\n${tableHeader}\n${tableLines.join("\n")}\n\n**Key Takeaways:**\n- **Strongest Health:** **${topHealth.client.name}** (${topHealth.view.health.score}/100 · ${topHealth.client.accountManager})\n- **Highest Churn Risk:** **${topRisk.client.name}** (${topRisk.view.health.score}/100 · ${topRisk.view.health.reason})\n- **Highest Gross Contribution:** **${topContrib.client.name}** (${formatINR(topContrib.grossContributionInr)}/mo)`,
+      highlights: [
+        { label: "Top Health", value: `${topHealth.client.name} (${topHealth.view.health.score})` },
+        { label: "Highest Risk", value: `${topRisk.client.name} (${topRisk.view.health.score})` },
+        { label: "Top Margin", value: formatINR(topContrib.grossContributionInr) },
+      ],
+      links: [
+        { label: "Client Health", href: "/" },
+        { label: "Workload & Profit", href: "/workload" },
+        { label: "Scope Matrix", href: "/scope" },
+      ],
+      suggestedFollowUps: [
+        `Why is ${topRisk.client.name} scored ${topRisk.view.health.score}?`,
+        `Draft a rescue plan for ${topRisk.client.name}`,
+        "Which clients have eligible upsell gaps?",
+      ],
+      mode: "Pulse Brain",
+      resolvedClientId: rows[0]?.client.id ?? null,
+      reasoningSummary: `Compared ${rows.length} accounts across health, scope, unpaid hours, and INR profitability`,
+    };
+  }
+
+  // 2. Draft / Compose Client Communication (Email, Slack, Rescue Plan, Wins, Scope Reminder, Pitch)
+  if (/\b(draft|write|compose|email|mail|slack|whatsapp|message|reply|letter|send|bhejo|likho|bana)\b/i.test(lower)) {
+    const target =
+      focused ??
+      [...snap.clientSummaries].sort((a, b) => a.view.health.score - b.view.health.score)[0];
+    const topOpp = target.opportunities.find((o) => !o.blocked) ?? target.opportunities[0] ?? null;
+
+    let kind = target.view.recommendation.draftKind;
+    if (/\b(rescue|save|risk|escalation)\b/i.test(lower)) kind = "rescue";
+    else if (/\b(upsell|cross|pitch|proposal|expand|add-on)\b/i.test(lower)) kind = "pitch";
+    else if (/\b(scope|overrun|unpaid|boundary|reminder)\b/i.test(lower)) kind = "scope";
+    else if (/\b(win|wins|summary|weekly|mom|update)\b/i.test(lower)) kind = "wins";
+
+    const draft = buildDraft(target.view, kind, target.forecast, topOpp);
+
+    return {
+      answer: `### ${draft.title}\n\nReady-to-review draft prepared from **${target.client.name}**'s live metrics (AM: **${target.client.accountManager}**):\n\n\`\`\`text\n${draft.body}\n\`\`\`\n\n*Note: Pulse never auto-sends client emails. Review and copy directly from the block above.*`,
+      highlights: [
+        { label: "Client", value: target.client.name },
+        { label: "Draft Type", value: kind.toUpperCase() },
+        { label: "Health", value: `${target.view.health.score}/100` },
+      ],
+      links: [
+        { label: `Open ${target.client.name} Workbench`, href: `/clients/${target.client.id}` },
+        { label: "Comms Governance", href: "/operations" },
+      ],
+      suggestedFollowUps: [
+        `Show ${target.client.name}'s full WOW/MOM & top queries`,
+        `Why is ${target.client.name}'s health ${target.view.health.score}?`,
+        `Draft an upsell pitch for AB Coffee`,
+      ],
+      mode: "Pulse Brain",
+      resolvedClientId: target.client.id,
+      reasoningSummary: `${contextNote} · Composed ${kind} draft using live metrics`,
+    };
+  }
+
+  // 3. Health Score Diagnostics ("why is X red", "how is health calculated", parameter breakdown)
+  if (
+    /\b(why|reason|kaise|score|breakdown|red|amber|green|at risk|at-risk|health|diagnos|problem|issue)\b/i.test(
+      lower
+    ) &&
+    focused
+  ) {
+    const s = focused;
+    const paramRows = s.view.health.params
+      .map(
+        (p) =>
+          `| ${p.label} | ${Math.round(p.weight * 100)}% | **${p.score === null ? "Missing" : `${p.score}/100`}** | ${p.note || "Signal tracked"} |`
+      )
+      .join("\n");
+
+    const pillars = s.blueprintHealth;
+    const composite = pillars.overallScore ?? pillars.provisionalScore ?? "Insufficient data";
+    const riskFlags =
+      pillars.alerts.length > 0
+        ? `\n\n**Critical Risk Alerts (${pillars.redDiagnosis}):**\n${pillars.alerts.map((a) => `- ${a}`).join("\n")}`
+        : "";
+
+    return {
+      answer: `### Health Diagnosis — **${s.client.name}** (${s.view.health.score}/100 · ${s.view.health.band.toUpperCase()})\n\n**Primary Reason:** ${s.view.health.reason}\n\n| Dimension | Weight | Score | Signal |\n| :--- | :---: | :---: | :--- |\n${paramRows}\n\n**3-Pillar Blueprint Composite (${composite}/100):**\n- **SEO Performance (50%):** ${pillars.seoHealth.score ?? "Insufficient data"}/100\n- **BGO / AM Coordination (25%):** ${pillars.bgoAmHealth.score ?? "Insufficient data"}/100\n- **Client Implementation (25%):** ${pillars.implementationHealth.score ?? "Insufficient data"}/100${riskFlags}\n\n**Recommended Next Action:** **${s.view.recommendation.label}** — ${s.view.recommendation.rationale}`,
+      highlights: [
+        { label: "Account Health", value: `${s.view.health.score}/100` },
+        { label: "3-Pillar Score", value: `${composite}/100` },
+        { label: "Clicks vs Target", value: `${s.client.history.at(-1)?.clicks.toLocaleString() ?? 0} / ${s.client.monthlyTarget.toLocaleString()}` },
+      ],
+      links: [
+        { label: `Open ${s.client.name}`, href: `/clients/${s.client.id}` },
+        { label: "Team Ops 3-Pillar", href: "/operations" },
+      ],
+      suggestedFollowUps: [
+        `Draft a ${s.view.recommendation.draftKind} message for ${s.client.name}`,
+        `Check ${s.client.name}'s implementation blockers`,
+        `Show ${s.client.name}'s WOW/MOM metrics`,
+      ],
+      mode: "Pulse Brain",
+      resolvedClientId: s.client.id,
+      reasoningSummary: `${contextNote} · Evaluated 5-dimension health + 3-pillar blueprint model`,
+    };
+  }
+
+  // 4. WOW / MOM Reports, Top Queries & Page Movement Breakdown
+  if (/\b(wow|mom|query|queries|keyword|keywords|pages?|url|clicks|impressions|ctr|avg position|gsc|ga4|report|ppt|pptx)\b/i.test(lower)) {
+    if (focused) {
+      const s = focused;
+      const report = (/\bmom\b/i.test(lower) ? s.mom : s.wow) ?? s.wow ?? s.mom;
+      if (!report) {
+        return {
+          answer: `No WOW/MOM sheet has been imported for **${s.client.name}** yet. You can upload a WOW/MOM workbook or sync their live Google Sheet in **Reports & PPTX**, or download their branded **.pptx** deck directly.`,
+          highlights: [
+            { label: "Client", value: s.client.name },
+            { label: "Tracked KWs", value: `${s.keywords.length}` },
+          ],
+          links: [{ label: "Open Reports & PPTX", href: "/reports" }],
+          suggestedFollowUps: [
+            "Show live Google Sheets mappings",
+            `Show ${s.client.name}'s monthly scope & 2-week impact`,
+          ],
+          mode: "Pulse Brain",
+          resolvedClientId: s.client.id,
+          reasoningSummary: contextNote,
+        };
+      }
+
+      const kpiTable = report.kpis
+        .slice(0, 8)
+        .map(
+          (k) =>
+            `| ${k.metric} | ${k.section} | ${k.previousValue ?? "—"} | **${k.currentValue ?? "—"}** | ${k.pctChange !== null && k.pctChange !== undefined ? `${k.pctChange >= 0 ? "+" : ""}${k.pctChange.toFixed(1)}%` : "—"} |`
+        )
+        .join("\n");
+
+      const topQueries = report.queries.slice(0, 10);
+      const queryTable =
+        topQueries.length > 0
+          ? `\n\n**Top Queries (${report.currentPeriodLabel}):**\n| Query | Segment | Prev Clicks | Curr Clicks | Delta |\n| :--- | :---: | :---: | :---: | :---: |\n${topQueries
+              .map(
+                (qr) =>
+                  `| ${qr.query} | ${qr.isBranded ? "Branded" : "Non-Branded"} | ${qr.prevClicks} | **${qr.currClicks}** | ${qr.clicksDiff >= 0 ? `+${qr.clicksDiff}` : qr.clicksDiff} |`
+              )
+              .join("\n")}`
+          : "";
+
+      return {
+        answer: `### ${report.cadence} Performance Breakdown — **${s.client.name}**\n*${report.previousPeriodLabel} → ${report.currentPeriodLabel}*\n\n| Metric | Section | Previous | Current | Change |\n| :--- | :--- | :---: | :---: | :---: |\n${kpiTable}${queryTable}`,
+        highlights: [
+          { label: "Cadence", value: report.cadence },
+          { label: "KPIs Tracked", value: `${report.kpis.length}` },
+          { label: "Top Queries", value: `${report.queries.length}` },
+          { label: "Pages Tracked", value: `${report.pages.length}` },
+        ],
+        links: [
+          { label: "Reports & PPTX Builder", href: "/reports" },
+          { label: "Google Keyword Planner", href: "/reports" },
+        ],
+        suggestedFollowUps: [
+          `Draft a weekly wins update for ${s.client.name}`,
+          `Show ${s.client.name}'s SEO, GEO & Reddit forecast`,
+        ],
+        mode: "Pulse Brain",
+        resolvedClientId: s.client.id,
+        reasoningSummary: `${contextNote} · Extracted ${report.cadence} KPIs and query movement`,
+      };
+    }
+
+    const available = snap.clientSummaries
+      .map((s) => {
+        const w = s.wow ? `WOW (${s.wow.kpis.length} KPIs, ${s.wow.queries.length} queries)` : "No WOW";
+        const m = s.mom ? `MOM (${s.mom.kpis.length} KPIs)` : "No MOM";
+        return `| **${s.client.name}** | ${w} | ${m} | ${s.keywords.length} keywords |`;
+      })
+      .join("\n");
+
+    return {
+      answer: `### WOW / MOM Reports & Query Coverage\n\n| Client | Weekly (WOW) | Monthly (MOM) | Tracked Keywords |\n| :--- | :--- | :--- | :---: |\n${available}\n\nAsk about any specific client (e.g. *"Show Lakeview Terrace WOW queries"*) to inspect their Top 20 query & page breakdown.`,
+      highlights: [
+        { label: "WOW Reports", value: `${snap.ops.wowMomReports.filter((r) => r.cadence === "WOW").length}` },
+        { label: "MOM Reports", value: `${snap.ops.wowMomReports.filter((r) => r.cadence === "MOM").length}` },
+      ],
+      links: [{ label: "Open Reports & PPTX", href: "/reports" }],
+      suggestedFollowUps: [
+        "Show Lakeview Terrace WOW KPIs & top queries",
+        "Show VIP Shaadi MOM deliverables",
+      ],
+      mode: "Pulse Brain",
+      resolvedClientId: null,
+      reasoningSummary: "Summarized WOW/MOM reports and keyword tracking across portfolio",
+    };
+  }
+
+  // 5. Team Ops, Workflows, BGO Coordination, QC & Audit Trail
+  if (/\b(ops|team ops|workflow|qc|outreach|rework|handoff|bgo|coordination|bottleneck|audit|governance)\b/i.test(lower)) {
+    const list = focused ? focused.workflows : snap.ops.workflowTasks;
+    const pendingQc = list.filter((w) => w.stage === "Submitted for QC" || w.stage === "Rework" || w.stage === "Rejected");
+    const missingSep = list.filter((w) => w.chatDoneClaimed && !w.inMasterSep);
+    const pendingComms = (focused ? focused.commsDrafts : snap.ops.communicationLogs).filter((c) => !c.humanApproved);
+
+    const wfLines = list.slice(0, 7).map(
+      (w) =>
+        `| **${w.title}** | ${w.clientId} | ${w.assigneeRole} (${w.assigneeName}) | **${w.stage}** | ${w.inMasterSep ? "Yes" : "Missing in SEP"} |`
+    );
+
+    return {
+      answer: `### Team Operations, QC & Coordination Governance${focused ? ` — ${focused.client.name}` : ""}\n\n| Task | Client | Owner | Stage | Master SEP |\n| :--- | :--- | :--- | :--- | :---: |\n${wfLines.join("\n") || "| No active workflow tasks | — | — | — | — |"}\n\n**Operational Alerts:**\n- **QC / Rework Pending:** ${pendingQc.length} task(s)\n- **Chat Done Claimed but Missing from Master SEP:** ${missingSep.length} reconciliation flag(s)\n- **Client Comms Awaiting Human Approval:** ${pendingComms.length} draft(s)`,
+      highlights: [
+        { label: "Workflow Tasks", value: `${list.length}` },
+        { label: "QC / Rework", value: `${pendingQc.length}` },
+        { label: "SEP Mismatch", value: `${missingSep.length}` },
+        { label: "Pending Approvals", value: `${pendingComms.length}` },
+      ],
+      links: [{ label: "Open Team Ops & Health", href: "/operations" }],
+      suggestedFollowUps: [
+        "Show Account Managers & client ownership",
+        "Show implementation blockers & 2-week impact",
+      ],
+      mode: "Pulse Brain",
+      resolvedClientId: focused?.client.id ?? null,
+      reasoningSummary: `${contextNote} · Checked QC workflows, SEP mismatches, and comms approvals`,
+    };
+  }
+
+  // 6. Account Managers & Ownership
+  if (/\b(ams?|account managers?|managers?|owners?|who handles|kis|kon)\b/i.test(lower)) {
+    const table = snap.clientSummaries
+      .map(
+        (s) =>
+          `| **${s.client.name}** | **${s.client.accountManager}** | ${s.client.industry} | ${s.view.health.score}/100 (${s.view.health.band.toUpperCase()}) | ${formatINR(s.retainerInr)}/mo |`
+      )
+      .join("\n");
+    const managerNames = snap.managers.map((m) => `**${m.name}** (${m.freeHours}h free)`).join(", ");
+    return {
+      answer: `### Account Manager Roster & Client Ownership\n\n**Active AMs (${snap.managers.length}):** ${managerNames}\n\n| Client | Account Manager | Industry | Health | Retainer |\n| :--- | :--- | :--- | :---: | :---: |\n${table}`,
       highlights: [
         { label: "Total AMs", value: `${snap.managers.length}` },
         { label: "Active Clients", value: `${snap.clients.length}` },
@@ -161,15 +509,16 @@ export async function answerWithPulse(params: {
         { label: "Scope Matrix", href: "/scope" },
       ],
       suggestedFollowUps: [
-        "Show overall portfolio health & at-risk clients",
-        "Check workload and unpaid hours by client",
-        "Which upsell pitches fit AM hours?",
+        "Compare all clients by profitability & unpaid hours",
+        "Which upsell pitches fit AM capacity?",
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: focused?.client.id ?? null,
+      reasoningSummary: "Loaded active Account Manager roster and client ownership matrix",
     };
   }
 
-  // 2. Integrations / Google Sheets / APIs / Radar37 / DataForSEO / SerpApi
+  // 7. Integrations / Google Sheets / APIs / Radar37 / DataForSEO / SerpApi
   if (
     /\b(integrat|api|sheet|sheets|dataforseo|serpapi|radar|radar37|mcp|supabase|firebase|addon|add-on|setting|live read|connect)\b/i.test(
       lower
@@ -178,7 +527,7 @@ export async function answerWithPulse(params: {
     const mappedList = Object.values(snap.sheetsCfg.mappings)
       .map(
         (m) =>
-          `• **${m.clientId}**: \`${m.spreadsheetId}\` (${m.lastSheetTitle ?? "Configured"}${m.lastSyncedAt ? ` · synced ${m.lastSyncedAt.slice(0, 10)}` : ""})`
+          `- **${m.clientId}**: \`${m.spreadsheetId}\` (${m.lastSheetTitle ?? "Configured"}${m.lastSyncedAt ? ` · synced ${m.lastSyncedAt.slice(0, 10)}` : ""})`
       )
       .join("\n");
     const enabledAddOns = Object.entries(snap.settings.addOns)
@@ -186,7 +535,7 @@ export async function answerWithPulse(params: {
       .map(([k]) => k);
 
     return {
-      answer: `Live integration & API status across Account Pulse:\n\n• **Google Sheets Live Sync (Read-Only):** ${snap.sheetsSummary.configured ? `Configured (${snap.sheetsSummary.serviceAccountEmail})` : "Not configured"}\n${mappedList || "• No sheets mapped yet"}\n• **DataForSEO (Google Keyword Planner):** ${dataforseoConfigured ? "Connected & Verified" : "Not configured"}\n• **SerpApi (Live SERP):** ${serpApiConfigured ? "Active" : "Not configured"}\n• **Radar 37 MCP:** ${snap.radarCfg.url} (${snap.radarCfg.token ? "Token saved" : "Awaiting OAuth / Bearer token"})\n• **Supabase:** ${supabaseConfigured ? "Connected" : "Fallback JSON"}\n• **Enabled Add-ons:** ${enabledAddOns.length ? enabledAddOns.join(", ") : "None enabled"}`,
+      answer: `### Connected Stack & Integration Status\n\n| Integration | Status | Notes |\n| :--- | :---: | :--- |\n| **Google Sheets Live Sync** | ${snap.sheetsSummary.configured ? "Ready" : "Off"} | ${snap.sheetsSummary.serviceAccountEmail ?? "Set GOOGLE_SERVICE_ACCOUNT_FILE"} |\n| **DataForSEO (Keyword Planner)** | ${dataforseoConfigured ? "Live" : "Off"} | Google Ads Search Volume & CPC |\n| **SerpApi (Live SERP)** | ${serpApiConfigured ? "Live" : "Off"} | Live SERP & AI Overview check |\n| **Radar 37 MCP** | ${snap.radarCfg.token ? "Authorized" : "OAuth Req."} | ${snap.radarCfg.url} |\n| **Supabase Database** | ${supabaseConfigured ? "Connected" : "Fallback JSON"} | Clients & Outcomes store |\n| **Workspace Add-ons** | ${enabledAddOns.length ? `${enabledAddOns.length} Enabled` : "Standby"} | ${enabledAddOns.join(", ") || "Teams, Outlook, Gmail, Slack, Basecamp"} |\n\n**Mapped Client Sheets:**\n${mappedList || "- No Google Sheets mapped yet"}`,
       highlights: [
         { label: "Google Sheets", value: snap.sheetsSummary.configured ? "Ready" : "Off" },
         { label: "DataForSEO", value: dataforseoConfigured ? "Live" : "Off" },
@@ -199,26 +548,27 @@ export async function answerWithPulse(params: {
         { label: "Radar 37 Tab", href: "/operations" },
       ],
       suggestedFollowUps: [
-        "How do I connect another Google Sheet?",
-        "Show Cost Segregation live sheet metrics",
-        "Summarize Keyword Planner capabilities",
+        "Show live Radar 37 GEO visibility signals",
+        "Check portfolio health & at-risk accounts",
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: null,
+      reasoningSummary: "Audited live environment variables, Google Sheets mappings, and Radar 37 status",
     };
   }
 
-  // 3. Implementation & 2-Week Impact Window
-  if (/\b(implement|impact|2 week|2-week|two week|discover|delivered|blocker|dependency)\b/i.test(lower)) {
+  // 8. Implementation & 2-Week Impact Window
+  if (/\b(implement|impact|2 week|2-week|two week|discover|delivered|blocker|dependency|live push)\b/i.test(lower)) {
     const imps = focused ? focused.implementations : snap.scopeStore.implementations;
     const measured = imps.filter((i) => i.clientImplementedDate && (i.gscClicksPost !== null || i.gaSessionsPost !== null));
     const pending = imps.filter((i) => !i.clientImplementedDate);
-    const lines = imps.slice(0, 8).map((i) => {
-      const gsc = i.gscClicksPre !== null && i.gscClicksPost !== null ? `GSC ${i.gscClicksPre}→${i.gscClicksPost}` : "GSC pending";
-      const ga = i.gaSessionsPre !== null && i.gaSessionsPost !== null ? `GA ${i.gaSessionsPre}→${i.gaSessionsPost}` : "GA —";
-      return `• **${i.taskName}** (${i.clientId}) — Discovered by **${i.discoveredBy}** (${i.discoveredDate}), Delivered ${i.seoDeliveredDate ?? "Pending"}, Implemented: **${i.clientImplementedDate ?? "Pending client push"}** · ${gsc}, ${ga}`;
+    const rows = imps.slice(0, 8).map((i) => {
+      const gsc = i.gscClicksPre !== null && i.gscClicksPost !== null ? `${i.gscClicksPre} → **${i.gscClicksPost}**` : "Pending";
+      const ga = i.gaSessionsPre !== null && i.gaSessionsPost !== null ? `${i.gaSessionsPre} → **${i.gaSessionsPost}**` : "—";
+      return `| **${i.taskName}** | ${i.clientId} | ${i.discoveredBy} (${i.discoveredDate}) | ${i.clientImplementedDate ?? "Pending push"} | ${gsc} | ${ga} |`;
     });
     return {
-      answer: `Implementation lifecycle & 2-week measurement summary${focused ? ` for **${focused.client.name}**` : " (Portfolio)"}:\n\n${lines.join("\n") || "No implementation items logged yet."}`,
+      answer: `### Implementation Lifecycle & 2-Week Pre/Post Impact${focused ? ` — ${focused.client.name}` : " (Portfolio)"}\n\n| Task | Client | Discovered | Implemented | GSC Clicks (14d) | GA Sessions (14d) |\n| :--- | :--- | :--- | :---: | :---: | :---: |\n${rows.join("\n") || "| No implementation items logged yet | — | — | — | — | — |"}`,
       highlights: [
         { label: "Total Tracked", value: `${imps.length}` },
         { label: "2-Wk Measured", value: `${measured.length}` },
@@ -229,24 +579,54 @@ export async function answerWithPulse(params: {
         { label: "Team Ops Register", href: "/operations" },
       ],
       suggestedFollowUps: [
-        "Which clients have overdue implementation blockers?",
-        "Show scope deliverables breakdown",
+        "Show December monthly scope completion by client",
+        "Compare all 5 clients in a summary table",
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: focused?.client.id ?? null,
+      reasoningSummary: `${contextNote} · Evaluated 2-week pre/post GSC, GA & DA/DR implementation windows`,
     };
   }
 
-  // 4. Scope Master Deliverables
-  if (/\b(scope|deliverable|backlink|guest post|gp|website content|pr\b|completion|target)\b/i.test(lower) && !focused) {
+  // 9. Scope Master Deliverables (Client-specific OR Portfolio Matrix)
+  if (/\b(scope|deliverable|backlink|guest post|gp|website content|pr\b|completion|kitna|bacha)\b/i.test(lower)) {
+    if (focused) {
+      const s = focused;
+      const pct = s.scopePlanned > 0 ? Math.round((s.scopeCompleted / s.scopePlanned) * 100) : 0;
+      const tableRows = s.scopeItems.map(
+        (i) =>
+          `| **${i.activityName}** | ${i.service} | ${i.completedQuantity ?? 0} / ${i.plannedQuantity ?? 0} ${i.unit} | ${i.status} | ${i.owner} |`
+      );
+      return {
+        answer: `### Monthly Scope — **${s.client.name}** (Dec 2026)\nOverall completion: **${s.scopeCompleted}/${s.scopePlanned} (${pct}%)** · Account Manager: **${s.client.accountManager}**\n\n| Deliverable | Service | Progress | Status | Owner |\n| :--- | :---: | :---: | :---: | :--- |\n${tableRows.join("\n") || "| No scope rows configured | — | — | — | — |"}`,
+        highlights: [
+          { label: "Completed", value: `${s.scopeCompleted}/${s.scopePlanned}` },
+          { label: "Progress", value: `${pct}%` },
+          { label: "Hours Used", value: `${s.view.workload.usedHours}/${s.view.workload.plannedHours}h` },
+        ],
+        links: [
+          { label: `Open ${s.client.name} Scope`, href: `/scope?client=${s.client.id}` },
+          { label: "Workload & Profit", href: "/workload" },
+        ],
+        suggestedFollowUps: [
+          `Show ${s.client.name}'s 2-week implementation impact`,
+          `Check ${s.client.name}'s upsell opportunities`,
+        ],
+        mode: "Pulse Brain",
+        resolvedClientId: s.client.id,
+        reasoningSummary: `${contextNote} · Read December 2026 Scope Master rows`,
+      };
+    }
+
     const lines = snap.clientSummaries.map((s) => {
       const tags = s.scopeItems.map((i) => `${i.activityName}: ${i.completedQuantity ?? 0}/${i.plannedQuantity ?? 0}`).join(" · ");
       const pct = s.scopePlanned > 0 ? Math.round((s.scopeCompleted / s.scopePlanned) * 100) : 0;
-      return `• **${s.client.name}** (${s.client.accountManager}) — **${s.scopeCompleted}/${s.scopePlanned} (${pct}%)** → ${tags}`;
+      return `| **${s.client.name}** | ${s.client.accountManager} | **${s.scopeCompleted}/${s.scopePlanned} (${pct}%)** | ${tags} |`;
     });
     const totalPlanned = snap.clientSummaries.reduce((a, s) => a + s.scopePlanned, 0);
     const totalComp = snap.clientSummaries.reduce((a, s) => a + s.scopeCompleted, 0);
     return {
-      answer: `December 2026 Client-Wise Monthly Scope & Execution:\n\n${lines.join("\n")}`,
+      answer: `### December 2026 Client-Wise Scope Matrix\n\n| Client | AM | Progress | Contracted Deliverables |\n| :--- | :--- | :---: | :--- |\n${lines.join("\n")}`,
       highlights: [
         { label: "Portfolio Scope", value: `${totalComp}/${totalPlanned}` },
         { label: "Completion", value: `${totalPlanned > 0 ? Math.round((totalComp / totalPlanned) * 100) : 0}%` },
@@ -259,19 +639,21 @@ export async function answerWithPulse(params: {
         "Show implementation 2-week impact",
         "Compare scope vs profitability in ₹",
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: null,
+      reasoningSummary: "Aggregated December 2026 deliverables across all 5 accounts",
     };
   }
 
-  // 5. Upsell / Cross-Sell
+  // 10. Upsell / Cross-Sell (strictly zero acceptance percentages!)
   if (/\b(upsell|cross-sell|cross sell|pitch|opportunity|opportunities|expansion|revenue)\b/i.test(lower)) {
     const list = focused ? focused.opportunities : snap.opps.all;
-    const lines = list.slice(0, 7).map((o) => {
-      const st = o.blocked ? `Blocked (${o.blockReason})` : `${formatINR(o.evPerHour, o.currency)}/h EV`;
-      return `• **${o.clientName} — ${o.serviceLabel}** (+${o.gapUnits} unit): Price **${formatINR(o.monthlyPrice, o.currency)}/mo** · EV **${formatINR(o.expectedValue, o.currency)}/mo** · ${st}`;
+    const rows = list.slice(0, 8).map((o) => {
+      const st = o.blocked ? `Blocked (${o.blockReason})` : `Ready · ${formatINR(o.evPerHour, o.currency)}/h EV`;
+      return `| **${o.clientName}** | ${o.serviceLabel} (+${o.gapUnits}) | ${formatINR(o.monthlyPrice, o.currency)}/mo | **${formatINR(o.expectedValue, o.currency)}/mo** | ${st} |`;
     });
     return {
-      answer: `Upsell & Cross-Sell pipeline${focused ? ` for **${focused.client.name}**` : ""} (all amounts in INR):\n\n${lines.join("\n") || "No active service gaps."}`,
+      answer: `### Upsell & Cross-Sell Pipeline${focused ? ` — ${focused.client.name}` : ""} (All values in ₹)\n\n| Client | Service Gap | Add-on Price | Expected Value | Status |\n| :--- | :--- | :---: | :---: | :--- |\n${rows.join("\n") || "| No active service gaps | — | — | — | — |"}`,
       highlights: [
         { label: "Eligible EV / mo", value: formatINR(snap.opps.all.filter((o) => !o.blocked).reduce((a, o) => a + toINR(o.expectedValue, o.currency), 0), "INR") },
         { label: "Scheduled / mo", value: formatINR(snap.opps.scheduled.reduce((a, o) => a + toINR(o.expectedValue, o.currency), 0), "INR") },
@@ -279,23 +661,25 @@ export async function answerWithPulse(params: {
       ],
       links: [{ label: "Upsell / Cross-Sell Workbench", href: "/opportunities" }],
       suggestedFollowUps: [
-        "Which upsell opportunities are blocked and why?",
-        "Show workload & AM capacity",
+        "Draft an upsell pitch for AB Coffee",
+        "Convert VIP Shaadi's out-of-scope requests to a paid add-on",
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: focused?.client.id ?? null,
+      reasoningSummary: `${contextNote} · Evaluated service gaps, health guardrails, and AM capacity`,
     };
   }
 
-  // 6. Workload & Profitability
+  // 11. Workload & Profitability
   if (/\b(workload|profit|profitability|margin|unpaid|out-of-scope|out of scope|hours|cost|retainer|contribution|paisa|price|inr|rupee)\b/i.test(lower)) {
     const list = focused ? [focused] : snap.clientSummaries;
     const totalGross = snap.clientSummaries.reduce((a, s) => a + s.grossContributionInr, 0);
-    const lines = list.map(
+    const rows = list.map(
       (s) =>
-        `• **${s.client.name}** (${s.client.accountManager}): Retainer **${formatINR(s.retainerInr)}/mo** · Scope **${s.scopeCompleted}/${s.scopePlanned}** · Hours **${s.view.workload.usedHours}/${s.view.workload.plannedHours}h** (${s.view.workload.outOfScopeHours}h unpaid) · Rev/Hr **${formatINR(s.revPerHrInr)}/h** · Gross Contrib **${formatINR(s.grossContributionInr)}**`
+        `| **${s.client.name}** | ${s.client.accountManager} | ${formatINR(s.retainerInr)}/mo | ${s.view.workload.usedHours}/${s.view.workload.plannedHours}h (${s.view.workload.outOfScopeHours}h unpaid) | ${formatINR(s.revPerHrInr)}/h | **${formatINR(s.grossContributionInr)}** |`
     );
     return {
-      answer: `Scope-linked Workload & Profitability (all in ₹, blended rate ${formatINR(snap.blendedRateInr)}/hr):\n\n${lines.join("\n")}`,
+      answer: `### Scope-Linked Workload & Profitability (₹ · Blended Rate ${formatINR(snap.blendedRateInr)}/hr)\n\n| Client | AM | Retainer | Hours (Unpaid) | Rev / Hr | Gross Contrib |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n${rows.join("\n")}`,
       highlights: [
         { label: "Gross Contrib", value: formatINR(totalGross) },
         { label: "Unpaid Hours", value: `${snap.portfolio.unpaidHours} hrs` },
@@ -306,30 +690,36 @@ export async function answerWithPulse(params: {
         { label: "Scope Master", href: "/scope" },
       ],
       suggestedFollowUps: [
-        "Which client is over-delivering most?",
-        "Show upsell opportunities for healthy accounts",
+        "Draft a scope-conversion pitch for VIP Shaadi",
+        "Compare all clients by margin & health",
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: focused?.client.id ?? null,
+      reasoningSummary: `${contextNote} · Calculated INR margins at ${formatINR(snap.blendedRateInr)}/hr`,
     };
   }
 
-  // 7. Forecasting (SEO / GEO / Reddit)
-  if (/\b(forecast|projection|seo performance|geo performance|reddit|thread|comment|subreddit|aio|llm|chatgpt|perplexity)\b/i.test(lower)) {
+  // 12. Multi-Channel Forecasting (SEO / GEO / Reddit / Authority)
+  if (/\b(forecast|projection|seo performance|geo performance|reddit|thread|comment|subreddit|aio|llm|chatgpt|perplexity|da|dr|authority)\b/i.test(lower)) {
     if (focused) {
       const s = focused;
       const aiKpis = (s.wow?.kpis ?? s.mom?.kpis ?? []).filter((k) => k.section === "AI & LLM");
       const aiSummary = aiKpis.length
-        ? aiKpis.slice(0, 4).map((k) => `${k.metric}: ${k.previousValue ?? "—"} → ${k.currentValue ?? "—"}`).join(" · ")
-        : "No AI & LLM KPIs loaded yet";
+        ? aiKpis.slice(0, 4).map((k) => `- **${k.metric}:** ${k.previousValue ?? "—"} → **${k.currentValue ?? "—"}**`).join("\n")
+        : "- No AI & LLM KPIs loaded yet";
       const red = s.reddit;
       const redditLine = red?.contracted
         ? `${red.threadsLive} threads live, ${red.commentsLive} comments live (target ${red.threadsPlannedMonthly}T / ${red.commentsPlannedMonthly}C/mo; communities: ${red.topCommunities.join(", ")})`
         : "Reddit marketing not contracted";
+      const auth = s.authority
+        ? `DA **${s.authority.da ?? "—"}** · DR **${s.authority.dr ?? "—"}**`
+        : "No baseline logged";
       return {
-        answer: `Channel Forecast for **${s.client.name}**:\n\n• **SEO Forecast (${s.forecast.nextMonth}):** Projected **${s.forecast.forecast.toLocaleString()}** organic clicks (90% range ${s.forecast.lower.toLocaleString()}–${s.forecast.upper.toLocaleString()} · ${s.forecast.reliable ? "Reliable" : "Watch"})\n• **GEO / AI Performance:** ${aiSummary}\n• **Reddit Performance:** ${redditLine}`,
+        answer: `### Multi-Channel Forecast — **${s.client.name}**\n\n- **SEO Forecast (${s.forecast.nextMonth}):** **${s.forecast.forecast.toLocaleString()}** organic clicks (90% band ${s.forecast.lower.toLocaleString()}–${s.forecast.upper.toLocaleString()} · **${s.forecast.reliable ? "Reliable" : "Unreliable / Watch"}**)\n- **Authority Snapshot:** ${auth}\n- **Reddit Performance:** ${redditLine}\n\n**GEO / AI Visibility Signals:**\n${aiSummary}`,
         highlights: [
           { label: "Next Mo SEO", value: `${s.forecast.forecast.toLocaleString()}` },
           { label: "Reddit Live", value: red?.contracted ? `${red.threadsLive}T / ${red.commentsLive}C` : "Off" },
+          { label: "Tracked KWs", value: `${s.keywords.length}` },
         ],
         links: [
           { label: "Open Forecasting", href: "/forecast" },
@@ -339,17 +729,19 @@ export async function answerWithPulse(params: {
           `Show top queries & WOW/MOM for ${s.client.name}`,
           `What is ${s.client.name}'s monthly scope?`,
         ],
-        mode: "Deterministic Engine",
+        mode: "Pulse Brain",
+        resolvedClientId: s.client.id,
+        reasoningSummary: `${contextNote} · Synthesized SEO ensemble, GEO signals, DA/DR & Reddit tracking`,
       };
     }
 
-    const lines = snap.clientSummaries.map((s) => {
+    const rows = snap.clientSummaries.map((s) => {
       const r = s.reddit;
-      const rTxt = r?.contracted ? `Reddit ${r.threadsLive}T/${r.commentsLive}C` : "Reddit Off";
-      return `• **${s.client.name}**: SEO **${s.forecast.forecast.toLocaleString()}** clicks/mo (${s.forecast.reliable ? "Reliable" : "Unreliable"}) · ${rTxt} · Tracked KWs: ${s.keywords.length}`;
+      const rTxt = r?.contracted ? `${r.threadsLive}T / ${r.commentsLive}C` : "Off";
+      return `| **${s.client.name}** | **${s.forecast.forecast.toLocaleString()}** | ${s.forecast.reliable ? "Reliable" : "Watch"} | ${rTxt} | ${s.keywords.length} |`;
     });
     return {
-      answer: `Multi-Channel Forecasting (SEO, GEO & Reddit) across portfolio:\n\n${lines.join("\n")}`,
+      answer: `### Multi-Channel Forecasting (SEO, GEO & Reddit)\n\n| Client | Next-Mo SEO Clicks | Reliability | Reddit (Live) | Tracked KWs |\n| :--- | :---: | :---: | :---: | :---: |\n${rows.join("\n")}`,
       highlights: [
         { label: "Total Clients", value: `${snap.clients.length}` },
         { label: "Active Reddit", value: `${Object.values(REDDIT_PERFORMANCE_BY_CLIENT).filter((r) => r.contracted).length}` },
@@ -362,11 +754,13 @@ export async function answerWithPulse(params: {
         "Tell me VIP Shaadi's Reddit & SEO forecast",
         "Tell me Cost Segregation's GEO & AI metrics",
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: null,
+      reasoningSummary: "Aggregated SEO, GEO & Reddit channel projections across portfolio",
     };
   }
 
-  // 8. Client Deep Dive (whenever a specific client is named or selected)
+  // 13. Client 360° Brief (whenever a specific client is named or inferred from thread history)
   if (focused) {
     const s = focused;
     const scopeStr = s.scopeItems
@@ -374,13 +768,19 @@ export async function answerWithPulse(params: {
       .join(" · ");
     const latestReport = s.wow ?? s.mom;
     const topKpis = latestReport
-      ? latestReport.kpis.slice(0, 5).map((k) => `${k.metric}: ${k.previousValue ?? "—"} → ${k.currentValue ?? "—"}`).join("\n  - ")
-      : "No WOW/MOM sheet uploaded yet.";
-    const topQueries = (latestReport?.queries ?? []).slice(0, 5).map((qRow) => `${qRow.query} (${qRow.currClicks} clicks)`).join(", ");
+      ? latestReport.kpis
+          .slice(0, 5)
+          .map((k) => `| ${k.metric} | ${k.previousValue ?? "—"} | **${k.currentValue ?? "—"}** |`)
+          .join("\n")
+      : "";
+    const topQueries = (latestReport?.queries ?? [])
+      .slice(0, 5)
+      .map((qRow) => `\`${qRow.query}\` (${qRow.currClicks})`)
+      .join(", ");
     const pendingImp = s.implementations.filter((i) => !i.clientImplementedDate).length;
 
     return {
-      answer: `Complete Pulse Brief for **${s.client.name}** (${s.client.industry}):\n\n• **Account Manager:** ${s.client.accountManager} · **Retainer:** ${formatINR(s.retainerInr)}/mo · **Domain:** ${s.client.dataSources?.gsc ?? "N/A"}\n• **Health:** **${s.view.health.score}/100 (${s.view.health.band.toUpperCase()})** — ${s.view.health.reason}\n• **Recommended Action:** ${s.view.recommendation.label} (${s.view.recommendation.rationale})\n• **Monthly Scope (2026-12):** ${s.scopeCompleted}/${s.scopePlanned} delivered (${scopeStr})\n• **Implementation Queue:** ${s.implementations.length} tracked (${pendingImp} awaiting client implementation)\n• **Latest ${latestReport?.cadence ?? "KPI"} Highlights:**\n  - ${topKpis}${topQueries ? `\n• **Top Queries:** ${topQueries}` : ""}`,
+      answer: `### ${s.client.name} — 360° Account Brief\n*${s.client.industry} · Owner: **${s.client.accountManager}** · Domain: ${s.client.dataSources?.gsc ?? "N/A"}*\n\n- **Health Score:** **${s.view.health.score}/100 (${s.view.health.band.toUpperCase()})** — ${s.view.health.reason}\n- **Recommended Action:** **${s.view.recommendation.label}** — ${s.view.recommendation.rationale}\n- **Commercials & Scope:** **${formatINR(s.retainerInr)}/mo** · Scope **${s.scopeCompleted}/${s.scopePlanned}** (${scopeStr || "Configured"})\n- **Implementation Queue:** ${s.implementations.length} item(s) tracked (${pendingImp} pending client deployment)${topQueries ? `\n- **Top Search Queries:** ${topQueries}` : ""}${topKpis ? `\n\n**Latest ${latestReport?.cadence} Snapshot:**\n| Metric | Previous | Current |\n| :--- | :---: | :---: |\n${topKpis}` : ""}`,
       highlights: [
         { label: "Health", value: `${s.view.health.score}/100` },
         { label: "Retainer", value: `${formatINR(s.retainerInr)}/mo` },
@@ -393,22 +793,26 @@ export async function answerWithPulse(params: {
         { label: "Reports & PPTX", href: "/reports" },
       ],
       suggestedFollowUps: [
-        `What are ${s.client.name}'s upsell opportunities?`,
+        `Why is ${s.client.name} scored ${s.view.health.score}?`,
+        `Draft a ${s.view.recommendation.draftKind} message for ${s.client.name}`,
         `Show ${s.client.name}'s SEO, GEO & Reddit forecast`,
-        `Check ${s.client.name}'s implementation blockers`,
       ],
-      mode: "Deterministic Engine",
+      mode: "Pulse Brain",
+      resolvedClientId: s.client.id,
+      reasoningSummary: contextNote,
     };
   }
 
-  // 9. Default / Portfolio Overview / General "Tell me about the tool"
-  const clientLines = snap.clientSummaries.map(
-    (s) =>
-      `• **${s.client.name}** (${s.client.accountManager}): Health **${s.view.health.score}** (${s.view.health.band.toUpperCase()}) · Retainer **${formatINR(s.retainerInr)}/mo** · Scope **${s.scopeCompleted}/${s.scopePlanned}** · Action: *${s.view.recommendation.label}*`
-  );
+  // 14. General Portfolio Executive Brief
+  const clientTable = snap.clientSummaries
+    .map(
+      (s) =>
+        `| **${s.client.name}** | ${s.client.accountManager} | **${s.view.health.score}** (${s.view.health.band.toUpperCase()}) | ${formatINR(s.retainerInr)}/mo | ${s.scopeCompleted}/${s.scopePlanned} | ${s.view.recommendation.label} |`
+    )
+    .join("\n");
 
   return {
-    answer: `Hi! I'm **Pulse**, your workspace assistant with live visibility across all Account Pulse modules:\n\n• **Portfolio Health:** ${snap.portfolio.counts.green}/${snap.clients.length} Healthy, ${snap.portfolio.counts.amber} Watch, ${snap.portfolio.counts.red} At Risk · Retainer at risk: **${formatINR(snap.portfolio.retainerAtRisk, "USD")}** · Expansion ready: **${formatINR(snap.portfolio.expansionReady, "USD")}/mo**\n\n**Active Client Roster:**\n${clientLines.join("\n")}\n\nAsk me anything about client health, WOW/MOM KPIs, Top 20 queries, monthly scope, 2-week implementation impact, upsell pitches, workload profitability (₹), SEO/GEO/Reddit forecasts, or live Google Sheets & API integrations.`,
+    answer: `### Executive Portfolio Brief — Account Pulse\n\n- **Book Status:** **${snap.portfolio.counts.green}/${snap.clients.length}** Healthy, **${snap.portfolio.counts.amber}** Watch, **${snap.portfolio.counts.red}** At Risk\n- **Retainer at Risk:** **${formatINR(snap.portfolio.retainerAtRisk, "USD")}** · **Expansion Ready:** **${formatINR(snap.portfolio.expansionReady, "USD")}/mo** · **Unpaid Work:** **${snap.portfolio.unpaidHours}h**\n\n| Client | AM | Health | Retainer | Scope | Recommended Action |\n| :--- | :--- | :---: | :---: | :---: | :--- |\n${clientTable}\n\nAsk follow-up questions naturally — e.g., *"Why is Cost Segregation red?"*, *"Compare VIP Shaadi and AB Coffee"*, or *"Draft an update for Happy Co."*`,
     highlights: [
       { label: "Book Health", value: `${snap.portfolio.counts.green}/${snap.clients.length}` },
       { label: "At Risk", value: formatINR(snap.portfolio.retainerAtRisk, "USD") },
@@ -422,11 +826,192 @@ export async function answerWithPulse(params: {
       { label: "Upsell / Cross-Sell", href: "/opportunities" },
     ],
     suggestedFollowUps: [
-      "Tell me everything about VIP Shaadi",
-      "Show client-wise scope & implementation impact",
-      "Show workload profitability in ₹ & unpaid work",
-      "Which integrations & live Google Sheets are connected?",
+      "Compare all 5 clients in a summary table",
+      "Why is Cost Segregation at risk?",
+      "Show workload profitability in ₹ & unpaid hours",
+      "Draft an upsell pitch for AB Coffee",
     ],
-    mode: "Deterministic Engine",
+    mode: "Pulse Brain",
+    resolvedClientId: null,
+    reasoningSummary: contextNote,
   };
+}
+
+function buildCompactFactsForLlm(snap: Snapshot, focused: ClientSummary | null) {
+  const summarizeClient = (s: ClientSummary) => ({
+    id: s.client.id,
+    name: s.client.name,
+    industry: s.client.industry,
+    am: s.client.accountManager,
+    retainerInr: s.retainerInr,
+    health: {
+      score: s.view.health.score,
+      band: s.view.health.band,
+      reason: s.view.health.reason,
+      blueprint3Pillar: s.blueprintHealth.overallScore ?? s.blueprintHealth.provisionalScore,
+    },
+    action: s.view.recommendation.label,
+    scopeDec2026: `${s.scopeCompleted}/${s.scopePlanned}`,
+    scopeBreakdown: s.scopeItems.map((i) => `${i.activityName}:${i.completedQuantity ?? 0}/${i.plannedQuantity ?? 0}`),
+    hours: `${s.view.workload.usedHours}/${s.view.workload.plannedHours}h (${s.view.workload.outOfScopeHours}h unpaid)`,
+    grossContribInr: Math.round(s.grossContributionInr),
+    seoForecastNextMo: s.forecast.forecast,
+    reddit: s.reddit?.contracted ? `${s.reddit.threadsLive}T/${s.reddit.commentsLive}C` : "Off",
+    implementationsPendingPush: s.implementations.filter((i) => !i.clientImplementedDate).length,
+    wowTopQueries: (s.wow?.queries ?? s.mom?.queries ?? []).slice(0, 6).map((q) => `${q.query}:${q.currClicks}`),
+  });
+
+  return {
+    portfolio: {
+      counts: snap.portfolio.counts,
+      retainerAtRiskInr: Math.round(toINR(snap.portfolio.retainerAtRisk, "USD")),
+      expansionReadyInr: Math.round(toINR(snap.portfolio.expansionReady, "USD")),
+      unpaidHours: snap.portfolio.unpaidHours,
+      blendedRateInr: snap.blendedRateInr,
+    },
+    focusedClient: focused ? summarizeClient(focused) : null,
+    allClients: snap.clientSummaries.map(summarizeClient),
+    managers: snap.managers.map((m) => `${m.name} (${m.freeHours}h free)`),
+  };
+}
+
+async function tryLiveLlmReasoning(params: {
+  question: string;
+  history: PulseHistoryTurn[];
+  snap: Snapshot;
+  baseline: PulseReply;
+  focused: ClientSummary | null;
+}): Promise<PulseReply | null> {
+  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!anthropicKey && !openaiKey) return null;
+
+  const facts = JSON.stringify(buildCompactFactsForLlm(params.snap, params.focused));
+  const systemPrompt = `You are Pulse, the executive AI assistant inside Account Pulse (by O Positive).
+Answer clearly like Claude/ChatGPT: concise, structured Markdown (headings, crisp bullets, Markdown tables when comparing), and practical recommendations.
+STRICT RULES:
+- Use ONLY verified numbers and facts from the WORKSPACE_FACTS JSON or BASELINE_ANALYSIS below. Never invent numbers, metrics, dates, or URLs.
+- Express all monetary amounts in Indian Rupees (₹).
+- Never cite "acceptance probability" or "acceptance %" in responses.
+- Keep responses sharp and immediately actionable.
+
+WORKSPACE_FACTS:
+${facts}
+
+BASELINE_ANALYSIS:
+${params.baseline.answer}`;
+
+  const recentHistory = params.history.slice(-6).map((m) => ({
+    role: m.role === "user" ? ("user" as const) : ("assistant" as const),
+    content: m.text.slice(0, 1200),
+  }));
+
+  try {
+    if (anthropicKey) {
+      const model = "claude-3-5-haiku-latest";
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "x-api-key": anthropicKey,
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 900,
+          system: systemPrompt,
+          messages: [...recentHistory, { role: "user", content: params.question }],
+        }),
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          content?: { type?: string; text?: string }[];
+          usage?: { input_tokens?: number; output_tokens?: number };
+        };
+        const text = data.content?.find((c) => c.type === "text")?.text?.trim();
+        if (text) {
+          return {
+            ...params.baseline,
+            answer: text,
+            mode: "Claude AI",
+            tokensUsed: {
+              input: data.usage?.input_tokens ?? 0,
+              output: data.usage?.output_tokens ?? 0,
+              model,
+              provider: "Anthropic",
+            },
+          };
+        }
+      }
+    }
+
+    if (openaiKey) {
+      const model = "gpt-4o-mini";
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${openaiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 900,
+          temperature: 0.2,
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...recentHistory,
+            { role: "user", content: params.question },
+          ],
+        }),
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: { message?: { content?: string } }[];
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
+        const text = data.choices?.[0]?.message?.content?.trim();
+        if (text) {
+          return {
+            ...params.baseline,
+            answer: text,
+            mode: "OpenAI",
+            tokensUsed: {
+              input: data.usage?.prompt_tokens ?? 0,
+              output: data.usage?.completion_tokens ?? 0,
+              model,
+              provider: "OpenAI",
+            },
+          };
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function answerWithPulse(params: {
+  question: string;
+  focusClientId?: string;
+  history?: PulseHistoryTurn[];
+}): Promise<PulseReply> {
+  const q = params.question.trim();
+  const history = Array.isArray(params.history) ? params.history : [];
+  const snap = await gatherWorkspaceSnapshot();
+  const ctx = resolveClientContext(q, params.focusClientId, history, snap.clientSummaries);
+  const baseline = buildDeterministicReply(q, snap, ctx);
+
+  // If live LLM keys exist and AI fallback isn't forced off, synthesize natural ChatGPT/Claude prose grounded in baseline facts
+  const llm = await tryLiveLlmReasoning({
+    question: q,
+    history,
+    snap,
+    baseline,
+    focused: ctx.focused,
+  });
+
+  return llm ?? baseline;
 }
