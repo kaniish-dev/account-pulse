@@ -929,8 +929,13 @@ function createInitialOpsState(): BlueprintOpsState {
 }
 
 const OPS_FILE = dataFilePath("blueprint-ops.json");
+let opsCache: { value: BlueprintOpsState; expiresAt: number } | null = null;
+const OPS_CACHE_TTL_MS = 30_000;
 
 export async function readOpsState(): Promise<BlueprintOpsState> {
+  if (opsCache && Date.now() < opsCache.expiresAt) {
+    return opsCache.value;
+  }
   const initial = createInitialOpsState();
   try {
     const raw = await fs.readFile(OPS_FILE, "utf8");
@@ -947,7 +952,7 @@ export async function readOpsState(): Promise<BlueprintOpsState> {
       await writeOpsState(upgraded);
       return upgraded;
     }
-    return {
+    const merged: BlueprintOpsState = {
       ...initial,
       ...parsed,
       healthConfig: { ...DEFAULT_HEALTH_CONFIG, ...(parsed.healthConfig ?? {}) },
@@ -970,12 +975,10 @@ export async function readOpsState(): Promise<BlueprintOpsState> {
       forecastRevisions: parsed.forecastRevisions ?? initial.forecastRevisions,
       auditLogs: parsed.auditLogs ?? initial.auditLogs,
     };
+    opsCache = { value: merged, expiresAt: Date.now() + OPS_CACHE_TTL_MS };
+    return merged;
   } catch {
-    try {
-      await writeOpsState(initial);
-    } catch {
-      // Ignore write failures on read-only filesystems
-    }
+    opsCache = { value: initial, expiresAt: Date.now() + OPS_CACHE_TTL_MS };
     return initial;
   }
 }
@@ -995,6 +998,7 @@ export function appendAuditLog(
 }
 
 export async function writeOpsState(state: BlueprintOpsState): Promise<void> {
+  opsCache = { value: state, expiresAt: Date.now() + OPS_CACHE_TTL_MS };
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(OPS_FILE, JSON.stringify(state, null, 2), "utf8");
 }

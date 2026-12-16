@@ -22,6 +22,7 @@ interface AuthState {
 
 const Ctx = createContext<AuthState | null>(null);
 const DEMO_KEY = "ap_demo_user";
+const SESSION_HINT_KEY = "ap_session_hint";
 
 /** Turn a raw Firebase auth error into a short, human message. */
 function friendlyAuthError(err: unknown): Error {
@@ -56,13 +57,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let unsub = () => {};
     if (firebaseEnabled && auth) {
+      // Render immediately using the last verified session hint while Firebase validates in background
+      try {
+        const cached = localStorage.getItem(SESSION_HINT_KEY);
+        if (cached) {
+          setUser(JSON.parse(cached) as AppUser);
+          setLoading(false);
+        }
+      } catch {}
+
       import("firebase/auth").then(({ onAuthStateChanged }) => {
         unsub = onAuthStateChanged(auth!, (fbUser) => {
-          setUser(
-            fbUser
-              ? { email: fbUser.email ?? "", name: fbUser.displayName ?? fbUser.email?.split("@")[0] ?? "User", mode: "firebase" }
-              : null
-          );
+          if (fbUser) {
+            const nextUser: AppUser = {
+              email: fbUser.email ?? "",
+              name: fbUser.displayName ?? fbUser.email?.split("@")[0] ?? "User",
+              mode: "firebase",
+            };
+            try { localStorage.setItem(SESSION_HINT_KEY, JSON.stringify(nextUser)); } catch {}
+            setUser(nextUser);
+          } else {
+            try { localStorage.removeItem(SESSION_HINT_KEY); } catch {}
+            setUser(null);
+          }
           setLoading(false);
         });
       });
@@ -126,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     if (firebaseEnabled && auth) {
+      try { localStorage.removeItem(SESSION_HINT_KEY); } catch {}
       const { signOut: fbSignOut } = await import("firebase/auth");
       await fbSignOut(auth);
     } else {

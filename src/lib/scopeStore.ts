@@ -296,7 +296,13 @@ function seedInitialState(): ScopeStoreState {
   };
 }
 
+let scopeCache: { value: ScopeStoreState; expiresAt: number } | null = null;
+const SCOPE_CACHE_TTL_MS = 30_000;
+
 export async function readScopeStore(): Promise<ScopeStoreState> {
+  if (scopeCache && Date.now() < scopeCache.expiresAt) {
+    return scopeCache.value;
+  }
   try {
     const raw = await fs.readFile(SCOPE_FILE, "utf8");
     const parsed = JSON.parse(raw) as ScopeStoreState;
@@ -342,25 +348,24 @@ export async function readScopeStore(): Promise<ScopeStoreState> {
       return nextState;
     }
 
-    return {
+    const resState: ScopeStoreState = {
       catalogue: parsed.catalogue ?? DEFAULT_ACTIVITY_MASTER,
       properties: mergedProperties,
       items: mergedItems,
       geoVisibility: Array.isArray(parsed.geoVisibility) ? parsed.geoVisibility : [],
       implementations: mergedImps,
     };
+    scopeCache = { value: resState, expiresAt: Date.now() + SCOPE_CACHE_TTL_MS };
+    return resState;
   } catch {
     const seeded = seedInitialState();
-    try {
-      await writeScopeStore(seeded);
-    } catch {
-      // Ignore write failures on read-only filesystems
-    }
+    scopeCache = { value: seeded, expiresAt: Date.now() + SCOPE_CACHE_TTL_MS };
     return seeded;
   }
 }
 
 export async function writeScopeStore(state: ScopeStoreState): Promise<void> {
+  scopeCache = { value: state, expiresAt: Date.now() + SCOPE_CACHE_TTL_MS };
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(SCOPE_FILE, JSON.stringify(state, null, 2), "utf8");
 }

@@ -75,11 +75,17 @@ function mergeAddOns(raw?: Partial<Record<AddOnKey, Partial<AddOnConfig>>>): Rec
   return out;
 }
 
+let settingsCache: { value: WorkspaceSettings; expiresAt: number } | null = null;
+const SETTINGS_CACHE_TTL_MS = 30_000;
+
 export async function readSettings(): Promise<WorkspaceSettings> {
+  if (settingsCache && Date.now() < settingsCache.expiresAt) {
+    return settingsCache.value;
+  }
   try {
     const raw = await fs.readFile(SETTINGS_FILE, "utf8");
     const parsed = JSON.parse(raw) as Partial<WorkspaceSettings>;
-    return {
+    const resolved: WorkspaceSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
       defaultCurrency: "INR",
@@ -95,12 +101,16 @@ export async function readSettings(): Promise<WorkspaceSettings> {
           : DEFAULT_SETTINGS.workloadAlertPct,
       addOns: mergeAddOns(parsed.addOns),
     };
+    settingsCache = { value: resolved, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+    return resolved;
   } catch {
+    settingsCache = { value: DEFAULT_SETTINGS, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
     return DEFAULT_SETTINGS;
   }
 }
 
 export async function writeSettings(next: WorkspaceSettings): Promise<WorkspaceSettings> {
+  settingsCache = { value: next, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(SETTINGS_FILE, JSON.stringify(next, null, 2), "utf8");
   return next;

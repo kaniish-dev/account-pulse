@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
-import { computeBlueprintHealth, type ImplementationItem, type ImplementationStatus, type ResponsibleParty } from "@/lib/blueprintHealth";
-import { performanceScore, forecastClient } from "@/lib/engine";
-import { buildKeywordProjection, projectAuthorityMetric } from "@/lib/keywordForecast";
+import { buildBlueprintPayload } from "@/lib/blueprintPayload";
+import { type ImplementationItem, type ImplementationStatus, type ResponsibleParty } from "@/lib/blueprintHealth";
 import {
   appendAuditLog,
-  getMonthlyAiSpend,
   getRolePermissions,
   readOpsState,
   writeOpsState,
@@ -14,82 +12,10 @@ import {
   type WorkflowStage,
 } from "@/lib/opsStore";
 import { inspectWorkbookHeaders, parseSepWorkbook, type SepColumnMapping } from "@/lib/sepParser";
-import { getClients } from "@/lib/store";
 import { parseWowMomWorkbook, summarizeWowMomReport, type ComparisonCadence } from "@/lib/wowMom";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-async function buildBlueprintPayload() {
-  const [ops, clients] = await Promise.all([readOpsState(), getClients()]);
-  const permissions = getRolePermissions(ops.activeRole);
-
-  const healthByClient = clients.map((c) => {
-    const fc = forecastClient(c);
-    const seoScore = performanceScore(c, fc);
-    const bgoDimensions = ops.bgoScoresByClient[c.id] ?? ops.bgoScoresByClient.lakeview ?? [];
-    const implItems = ops.implementationByClient[c.id] ?? [];
-    const evalRes = computeBlueprintHealth({
-      clientId: c.id,
-      seoScore,
-      bgoDimensions,
-      implementationItems: implItems,
-      config: ops.healthConfig,
-    });
-    return {
-      client: {
-        id: c.id,
-        name: c.name,
-        domain: c.dataSources?.gsc ?? `${c.id}.com`,
-        industry: c.industry,
-        accountManager: c.accountManager,
-      },
-      health: evalRes,
-    };
-  });
-
-  const keywordProjectionsByClient: Record<
-    string,
-    ReturnType<typeof buildKeywordProjection>[]
-  > = {};
-  for (const c of clients) {
-    const kws = ops.keywordsByClient[c.id] ?? [];
-    keywordProjectionsByClient[c.id] = kws.map((k) => buildKeywordProjection(k));
-  }
-
-  const authorityProjectionsByClient: Record<
-    string,
-    {
-      da: ReturnType<typeof projectAuthorityMetric>;
-      dr: ReturnType<typeof projectAuthorityMetric>;
-      raw: (typeof ops.authorityByClient)[string] | null;
-    }
-  > = {};
-  for (const c of clients) {
-    const auth = ops.authorityByClient[c.id] ?? null;
-    authorityProjectionsByClient[c.id] = {
-      da: projectAuthorityMetric("DA", auth?.da ?? null),
-      dr: projectAuthorityMetric("DR", auth?.dr ?? null),
-      raw: auth,
-    };
-  }
-
-  return {
-    ops,
-    permissions,
-    clients: clients.map((c) => ({
-      id: c.id,
-      name: c.name,
-      domain: c.dataSources?.gsc ?? `${c.id}.com`,
-      industry: c.industry,
-      managerName: c.accountManager,
-    })),
-    healthByClient,
-    keywordProjectionsByClient,
-    authorityProjectionsByClient,
-    monthlyAiSpend: getMonthlyAiSpend(ops),
-  };
-}
 
 export async function GET() {
   try {

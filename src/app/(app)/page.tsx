@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { UserPlus } from "lucide-react";
-import { getClients, getManagers } from "@/lib/store";
+import { getClients, getManagers, getOutcomes } from "@/lib/store";
 import { computePortfolio } from "@/lib/engine";
 import { formatINR } from "@/lib/money";
 import {
@@ -18,7 +18,7 @@ import { OutcomeLog } from "@/components/OutcomeLog";
 export const dynamic = "force-dynamic";
 
 export default async function PortfolioPage() {
-  const [clients, managers] = await Promise.all([getClients(), getManagers()]);
+  const [clients, managers, outcomes] = await Promise.all([getClients(), getManagers(), getOutcomes()]);
   const portfolio = computePortfolio(clients, managers);
 
   const totalRetainerUSD = computeTotalRetainerUSD(clients);
@@ -85,7 +85,7 @@ export default async function PortfolioPage() {
         rows={rows}
       />
 
-      <OutcomeLog />
+      <OutcomeLog initialOutcomes={outcomes} />
     </div>
   );
 }

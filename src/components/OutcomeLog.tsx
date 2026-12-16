@@ -21,17 +21,18 @@ const RESULT_LABEL: Record<string, string> = {
   pending: "Pending",
 };
 
-export function OutcomeLog() {
-  const [outcomes, setOutcomes] = useState<Outcome[]>([]);
-  const [loaded, setLoaded] = useState(false);
+export function OutcomeLog({ initialOutcomes }: { initialOutcomes?: Outcome[] }) {
+  const [outcomes, setOutcomes] = useState<Outcome[]>(initialOutcomes ?? []);
+  const [loaded, setLoaded] = useState(Boolean(initialOutcomes));
 
   useEffect(() => {
+    if (initialOutcomes) return;
     fetch("/api/outcomes")
       .then((r) => r.json())
       .then((d) => setOutcomes(d.outcomes ?? []))
       .catch(() => {})
       .finally(() => setLoaded(true));
-  }, []);
+  }, [initialOutcomes]);
 
   return (
     <div className="card overflow-hidden">

@@ -120,9 +120,9 @@ function bandBadgeClass(band: BlueprintHealthEvaluation["band"]): string {
   }
 }
 
-export function OperationsHub() {
-  const [data, setData] = useState<OpsPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
+  const [data, setData] = useState<OpsPayload | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [tab, setTab] = useState<OpsTab>("health");
   const [clientId, setClientId] = useState("lakeview");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -166,8 +166,8 @@ export function OperationsHub() {
   }
 
   useEffect(() => {
-    refresh();
-  }, []);
+    if (!initialData) refresh();
+  }, [initialData]);
 
   async function postAction(payload: Record<string, unknown>, okText: string) {
     setMsg(null);

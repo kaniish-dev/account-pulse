@@ -123,7 +123,7 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
     setError("");
     try {
       const buf = await file.arrayBuffer();
-      const p = parseWorkbook(buf);
+      const p = await parseWorkbook(buf);
       setParsed(p);
       setSheetName(file.name);
       setMonthCol(p.suggestedMonth ?? p.columns[0] ?? "");

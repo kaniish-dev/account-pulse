@@ -75,9 +75,33 @@ const TABS: { id: ReportTab; label: string }[] = [
   { id: "validation", label: "6-Step Validation & Versions" },
 ];
 
-export function ReportsHub() {
-  const [data, setData] = useState<BlueprintPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+export interface ReportsSheetsStatus {
+  configured: boolean;
+  serviceAccountEmail: string | null;
+  defaultSheetId: string | null;
+  defaultRange: string;
+  mappings: Record<
+    string,
+    {
+      clientId: string;
+      spreadsheetId: string;
+      range: string;
+      lastSyncedAt?: string;
+      lastSheetTitle?: string;
+      lastTabCount?: number;
+    }
+  >;
+}
+
+export function ReportsHub({
+  initialData,
+  initialSheets,
+}: {
+  initialData?: BlueprintPayload;
+  initialSheets?: ReportsSheetsStatus;
+}) {
+  const [data, setData] = useState<BlueprintPayload | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [tab, setTab] = useState<ReportTab>("wow_mom");
   const [clientId, setClientId] = useState("lakeview");
   const [cadenceFilter, setCadenceFilter] = useState<"WOW" | "MOM" | "CUSTOM">("WOW");
@@ -155,23 +179,7 @@ export function ReportsHub() {
   const [gkpMeta, setGkpMeta] = useState<string>("");
 
   // Live Google Sheets state
-  const [sheetsStatus, setSheetsStatus] = useState<{
-    configured: boolean;
-    serviceAccountEmail: string | null;
-    defaultSheetId: string | null;
-    defaultRange: string;
-    mappings: Record<
-      string,
-      {
-        clientId: string;
-        spreadsheetId: string;
-        range: string;
-        lastSyncedAt?: string;
-        lastSheetTitle?: string;
-        lastTabCount?: number;
-      }
-    >;
-  } | null>(null);
+  const [sheetsStatus, setSheetsStatus] = useState<ReportsSheetsStatus | null>(initialSheets ?? null);
   const [sheetUrlInput, setSheetUrlInput] = useState("");
   const [sheetRangeInput, setSheetRangeInput] = useState("A1:Z1000");
   const [sheetSyncLoading, setSheetSyncLoading] = useState(false);
@@ -196,14 +204,16 @@ export function ReportsHub() {
   }
 
   useEffect(() => {
-    refresh();
-    fetch("/api/google-sheets")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((s) => {
-        if (s?.ok) setSheetsStatus(s);
-      })
-      .catch(() => null);
-  }, []);
+    if (!initialData) refresh();
+    if (!initialSheets) {
+      fetch("/api/google-sheets")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((s) => {
+          if (s?.ok) setSheetsStatus(s);
+        })
+        .catch(() => null);
+    }
+  }, [initialData, initialSheets]);
 
   useEffect(() => {
     if (!sheetsStatus) return;

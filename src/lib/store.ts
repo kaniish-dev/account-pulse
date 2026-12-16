@@ -27,18 +27,43 @@ async function writeLocalClients(clients: Client[]): Promise<void> {
 // configured and schema is present; falls back cleanly otherwise.
 // ─────────────────────────────────────────────────────────────
 
+const CACHE_TTL_MS = 30_000;
+let clientsCache: { value: Client[]; expiresAt: number } | null = null;
+let clientsInFlight: Promise<Client[]> | null = null;
+let outcomesCache: { value: Outcome[]; expiresAt: number } | null = null;
+let outcomesInFlight: Promise<Outcome[]> | null = null;
+
 export async function getClients(): Promise<Client[]> {
-  if (supabaseConfigured) {
-    const sb = getSupabaseAdmin();
-    if (sb) {
-      const { data, error } = await sb.from("ap_clients").select("data");
-      if (!error && data && data.length) return data.map((r: { data: Client }) => r.data);
+  const now = Date.now();
+  if (clientsCache && now < clientsCache.expiresAt) return clientsCache.value;
+  if (clientsInFlight) return clientsInFlight;
+
+  clientsInFlight = (async () => {
+    try {
+      if (supabaseConfigured) {
+        const sb = getSupabaseAdmin();
+        if (sb) {
+          const { data, error } = await sb.from("ap_clients").select("data");
+          if (!error && data && data.length) {
+            const rows = data.map((r: { data: Client }) => r.data);
+            clientsCache = { value: rows, expiresAt: Date.now() + CACHE_TTL_MS };
+            return rows;
+          }
+        }
+      }
+      const fallback = [...CLIENTS, ...(await readLocalClients())];
+      clientsCache = { value: fallback, expiresAt: Date.now() + CACHE_TTL_MS };
+      return fallback;
+    } finally {
+      clientsInFlight = null;
     }
-  }
-  return [...CLIENTS, ...(await readLocalClients())];
+  })();
+
+  return clientsInFlight;
 }
 
 export async function addClient(client: Client): Promise<Client> {
+  clientsCache = null;
   if (supabaseConfigured) {
     const sb = getSupabaseAdmin();
     if (sb) {
@@ -84,20 +109,39 @@ export interface Outcome {
 const memoryOutcomes: Outcome[] = [];
 
 export async function getOutcomes(): Promise<Outcome[]> {
-  if (supabaseConfigured) {
-    const sb = getSupabaseAdmin();
-    if (sb) {
-      const { data, error } = await sb
-        .from("ap_outcomes")
-        .select("*")
-        .order("recordedAt", { ascending: false });
-      if (!error && data) return data as Outcome[];
+  const now = Date.now();
+  if (outcomesCache && now < outcomesCache.expiresAt) return outcomesCache.value;
+  if (outcomesInFlight) return outcomesInFlight;
+
+  outcomesInFlight = (async () => {
+    try {
+      if (supabaseConfigured) {
+        const sb = getSupabaseAdmin();
+        if (sb) {
+          const { data, error } = await sb
+            .from("ap_outcomes")
+            .select("*")
+            .order("recordedAt", { ascending: false });
+          if (!error && data) {
+            const rows = data as Outcome[];
+            outcomesCache = { value: rows, expiresAt: Date.now() + CACHE_TTL_MS };
+            return rows;
+          }
+        }
+      }
+      const rows = [...memoryOutcomes].reverse();
+      outcomesCache = { value: rows, expiresAt: Date.now() + CACHE_TTL_MS };
+      return rows;
+    } finally {
+      outcomesInFlight = null;
     }
-  }
-  return [...memoryOutcomes].reverse();
+  })();
+
+  return outcomesInFlight;
 }
 
 export async function addOutcome(o: Omit<Outcome, "id" | "recordedAt">): Promise<Outcome> {
+  outcomesCache = null;
   const outcome: Outcome = { ...o, id: crypto.randomUUID(), recordedAt: new Date().toISOString() };
   if (supabaseConfigured) {
     const sb = getSupabaseAdmin();

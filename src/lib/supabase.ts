@@ -6,14 +6,19 @@ const service = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SE
 
 export const supabaseConfigured = Boolean(url && (service || anon));
 
+let browserClient: SupabaseClient | null = null;
+let adminClient: SupabaseClient | null = null;
+
 /** Browser/publishable client (safe for the frontend). Null when not configured. */
 export function getSupabaseBrowser(): SupabaseClient | null {
   if (!url || !anon) return null;
-  return createClient(url, anon);
+  if (!browserClient) browserClient = createClient(url, anon);
+  return browserClient;
 }
 
 /** Server client with the secret / service-role key. Null when not configured. */
 export function getSupabaseAdmin(): SupabaseClient | null {
   if (!url || !(service || anon)) return null;
-  return createClient(url, (service || anon)!, { auth: { persistSession: false } });
+  if (!adminClient) adminClient = createClient(url, (service || anon)!, { auth: { persistSession: false } });
+  return adminClient;
 }

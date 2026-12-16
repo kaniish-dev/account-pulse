@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import * as XLSX from "xlsx";
 import {
   Bar as ReBar,
   BarChart,
@@ -47,6 +46,7 @@ import {
   type ScopeServiceModule,
   type ScopeStatus,
 } from "@/lib/scopeMaster";
+import type { ScopeServerPayload } from "@/lib/scopePayload";
 import { MonochromeSelect, useSlidingIndicator } from "./Tactile";
 import { Bar, HealthMetricTrend, StatTile, Tag } from "./ui";
 
@@ -80,10 +80,12 @@ export function ScopeManager({
   clients,
   managers,
   initialClientId,
+  initialScope,
 }: {
   clients: Client[];
   managers: AccountManager[];
   initialClientId?: string;
+  initialScope?: ScopeServerPayload;
 }) {
   const defaultClientId =
     clients.find((c) => c.id === initialClientId)?.id ??
@@ -97,11 +99,11 @@ export function ScopeManager({
   const [role, setRole] = useState<ScopeRole>("admin");
   const [tab, setTab] = useState<SubTab>("dashboard");
 
-  const [catalogue, setCatalogue] = useState<ActivityMasterItem[]>([]);
-  const [properties, setProperties] = useState<ClientProperty[]>([]);
-  const [items, setItems] = useState<ScopePlanItem[]>([]);
-  const [geoVisibility, setGeoVisibility] = useState<GeoVisibilityEntry[]>([]);
-  const [implementations, setImplementations] = useState<ScopeImplementationImpact[]>([]);
+  const [catalogue, setCatalogue] = useState<ActivityMasterItem[]>(initialScope?.catalogue ?? []);
+  const [properties, setProperties] = useState<ClientProperty[]>(initialScope?.properties ?? []);
+  const [items, setItems] = useState<ScopePlanItem[]>(initialScope?.items ?? []);
+  const [geoVisibility, setGeoVisibility] = useState<GeoVisibilityEntry[]>(initialScope?.geoVisibility ?? []);
+  const [implementations, setImplementations] = useState<ScopeImplementationImpact[]>(initialScope?.implementations ?? []);
   const [builderStatusFilter, setBuilderStatusFilter] = useState<
     "ALL" | "Completed" | "Pending" | "Overdue"
   >("ALL");
@@ -140,8 +142,9 @@ export function ScopeManager({
       totalPlanned: number;
       totalCompleted: number;
     }[]
-  >([]);
-  const [loading, setLoading] = useState(true);
+  >(initialScope?.portfolioMatrix ?? []);
+  const [loading, setLoading] = useState(!initialScope);
+  const skippedInitialFetch = useRef(false);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
 
@@ -224,8 +227,12 @@ export function ScopeManager({
   }, [clientId, period]);
 
   useEffect(() => {
+    if (!skippedInitialFetch.current && initialScope && clientId === defaultClientId && period === "2026-12") {
+      skippedInitialFetch.current = true;
+      return;
+    }
     loadScope();
-  }, [loadScope]);
+  }, [loadScope, initialScope, clientId, defaultClientId, period]);
 
   function notify(msg: string) {
     setToast(msg);
@@ -429,7 +436,8 @@ export function ScopeManager({
     }
   }
 
-  function exportReport() {
+  async function exportReport() {
+    const XLSX = await import("xlsx");
     const clientName = clients.find((c) => c.id === clientId)?.name ?? clientId;
     const rows = filteredItems.map((i) => ({
       Client: clientName,

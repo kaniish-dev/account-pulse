@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import type { MonthPoint } from "./types";
 
 export interface ParsedSheet {
@@ -12,7 +11,8 @@ const MONTH_HINTS = ["month", "date", "period", "week", "month-year", "monthyear
 const METRIC_HINTS = ["clicks", "organic clicks", "sessions", "organic", "traffic", "users", "visits", "organic traffic"];
 
 /** Parse an uploaded .csv/.xlsx file (ArrayBuffer) into columns + rows. */
-export function parseWorkbook(buf: ArrayBuffer): ParsedSheet {
+export async function parseWorkbook(buf: ArrayBuffer): Promise<ParsedSheet> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.read(buf, { type: "array", cellDates: true });
   const sheet = wb.Sheets[wb.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
