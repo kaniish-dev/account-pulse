@@ -76,6 +76,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
           <div key={item.href} ref={setItemRef(item.href)}>
             <Link
               href={item.href}
+              prefetch={true}
               onClick={onNavigate}
               className={clsx(
                 "group nav-link",

@@ -4,9 +4,10 @@ import { buildKeywordProjection, projectAuthorityMetric } from "@/lib/keywordFor
 import { getMonthlyAiSpend, getRolePermissions, readOpsState } from "@/lib/opsStore";
 import { getClients } from "@/lib/store";
 
-export async function buildBlueprintPayload() {
+export async function buildBlueprintPayload(opts?: { lite?: "operations" }) {
   const [ops, clients] = await Promise.all([readOpsState(), getClients()]);
   const permissions = getRolePermissions(ops.activeRole);
+  const isOpsLite = opts?.lite === "operations";
 
   const healthByClient = clients.map((c) => {
     const fc = forecastClient(c);
@@ -36,9 +37,11 @@ export async function buildBlueprintPayload() {
     string,
     ReturnType<typeof buildKeywordProjection>[]
   > = {};
-  for (const c of clients) {
-    const kws = ops.keywordsByClient[c.id] ?? [];
-    keywordProjectionsByClient[c.id] = kws.map((k) => buildKeywordProjection(k));
+  if (!isOpsLite) {
+    for (const c of clients) {
+      const kws = ops.keywordsByClient[c.id] ?? [];
+      keywordProjectionsByClient[c.id] = kws.map((k) => buildKeywordProjection(k));
+    }
   }
 
   const authorityProjectionsByClient: Record<
@@ -49,17 +52,32 @@ export async function buildBlueprintPayload() {
       raw: (typeof ops.authorityByClient)[string] | null;
     }
   > = {};
-  for (const c of clients) {
-    const auth = ops.authorityByClient[c.id] ?? null;
-    authorityProjectionsByClient[c.id] = {
-      da: projectAuthorityMetric("DA", auth?.da ?? null),
-      dr: projectAuthorityMetric("DR", auth?.dr ?? null),
-      raw: auth,
-    };
+  if (!isOpsLite) {
+    for (const c of clients) {
+      const auth = ops.authorityByClient[c.id] ?? null;
+      authorityProjectionsByClient[c.id] = {
+        da: projectAuthorityMetric("DA", auth?.da ?? null),
+        dr: projectAuthorityMetric("DR", auth?.dr ?? null),
+        raw: auth,
+      };
+    }
   }
 
+  const trimmedOps = isOpsLite
+    ? {
+        ...ops,
+        wowMomReports: [],
+        momDeliverablesByClient: {},
+        sepSnapshots: [],
+        keywordsByClient: {},
+        competitorsByClient: {},
+        marketEvents: [],
+        forecastRevisions: [],
+      }
+    : ops;
+
   return {
-    ops,
+    ops: trimmedOps,
     permissions,
     clients: clients.map((c) => ({
       id: c.id,
