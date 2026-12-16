@@ -3,76 +3,133 @@
 @tailwind utilities;
 
 :root {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
 body {
-  background: #fafafa;
+  background: #f8f8f8;
   color: #0a0a0a;
   font-family: var(--font-sans);
   font-feature-settings: "cv02", "cv03", "cv04", "ss01";
 }
 
-/* Numeric alignment for tables and KPIs — Inter with equal-width digits
-   (plain zeros, unlike the dotted zero of a mono font). */
-.tnum {
-  font-variant-numeric: tabular-nums;
-  font-family: var(--font-sans);
+h1, h2, h3, h4, .editorial-heading {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
 }
 
-/* Thin scrollbar */
+/* Monospace tabular numerals for numbers, currency, hours, targets & KPIs */
+.tnum {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Thin monochrome scrollbar */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 10px; border: 2px solid #fafafa; }
-::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
+::-webkit-scrollbar-thumb { background: #d4d4d4; border-radius: 10px; border: 2px solid #f8f8f8; }
+::-webkit-scrollbar-thumb:hover { background: #0a0a0a; }
 
 @layer components {
   .card {
-    @apply rounded-xl border border-paper-line bg-white shadow-card;
+    @apply rounded-2xl border border-paper-border bg-white shadow-card transition-all duration-300 ease-spring;
   }
-  .card-pad { @apply p-5; }
+  .card-interactive {
+    @apply card hover:-translate-x-0.5 hover:-translate-y-0.5 hover:border-[1.5px] hover:border-ink hover:shadow-tactile;
+  }
+  .card-pad { @apply p-5 sm:p-6; }
 
   .kicker {
-    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint;
+    font-family: var(--font-mono);
+    @apply text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-faint;
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors;
+    transition: transform 280ms var(--ease-spring), box-shadow 240ms var(--ease-spring), background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold select-none;
+  }
+  .btn:active:not(:disabled) {
+    transform: translate(1px, 1px) scale(0.985);
   }
   .btn-primary {
-    @apply btn bg-ink text-white hover:bg-ink-soft;
+    @apply btn border-[1.5px] border-ink bg-ink text-white hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-ink-soft hover:shadow-tactile-sm;
+  }
+  .btn-primary:active:not(:disabled) {
+    box-shadow: 1px 1px 0px #0a0a0a;
+    transform: translate(2px, 2px);
   }
   .btn-ghost {
-    @apply btn border border-paper-line bg-white text-ink hover:bg-paper-muted;
+    @apply btn border border-paper-border bg-white text-ink hover:-translate-x-0.5 hover:-translate-y-0.5 hover:border-[1.5px] hover:border-ink hover:shadow-tactile-sm;
+  }
+  .btn-ghost:active:not(:disabled) {
+    box-shadow: 1px 1px 0px #0a0a0a;
+    transform: translate(1px, 1px);
   }
 
-  /* Health band chips — monochrome, distinguished by fill + glyph + label */
-  .chip { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold; }
-  .chip-red { @apply chip bg-ink text-white; }
-  .chip-amber { @apply chip border border-ink-muted bg-paper-muted text-ink; }
-  .chip-green { @apply chip border border-paper-line bg-white text-ink; }
+  /* Health band chips — strict monochrome, distinguished by fill + glyph + crisp border */
+  .chip {
+    font-family: var(--font-mono);
+    @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-tight transition-transform duration-200 ease-spring;
+  }
+  .chip-red { @apply chip border border-ink bg-ink text-white; }
+  .chip-amber { @apply chip border-[1.5px] border-ink bg-paper-muted text-ink; }
+  .chip-green { @apply chip border border-paper-border bg-white text-ink; }
 
   .hairline { @apply border-t border-paper-line; }
 
+  /* Tactile form input with spring lift + 1.5px black border + 3px offset hard shadow on focus */
   .inp {
-    @apply w-full rounded-lg border border-paper-line bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-ink;
+    transition: border-color 180ms ease, box-shadow 260ms var(--ease-spring), transform 260ms var(--ease-spring), background-color 180ms ease;
+    @apply w-full rounded-xl border border-paper-border bg-white px-3.5 py-2.5 text-sm text-ink outline-none placeholder:text-ink-faint/70;
+  }
+  .inp:hover:not(:focus):not(:disabled) {
+    @apply border-ink/40;
+  }
+  .inp:focus {
+    border-width: 1.5px;
+    border-color: #0a0a0a;
+    box-shadow: 3px 3px 0px #0a0a0a;
+    transform: translateY(-1px);
   }
 
   .nav-link {
-    @apply flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/5 hover:text-white;
+    transition: transform 260ms var(--ease-spring), color 180ms ease;
+    @apply relative z-10 flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-neutral-400 hover:text-white;
   }
   .nav-link-active {
-    @apply bg-white/10 text-white;
+    @apply font-semibold text-ink hover:text-ink;
   }
 }
 
+/* Arrow slide-and-bounce micro-animation */
+.group:hover .arrow-bounce {
+  animation: arrow-bounce 0.55s var(--ease-spring) forwards;
+}
+@keyframes arrow-bounce {
+  0% { transform: translateX(0); }
+  55% { transform: translateX(5px); }
+  100% { transform: translateX(3px); }
+}
+
 /* Accent bar for cards, shade encodes band */
-.accent { width: 3px; border-radius: 3px; }
+.accent { width: 3.5px; border-radius: 4px; }
 .accent-red { background: #0a0a0a; }
-.accent-amber { background: #a1a1aa; }
-.accent-green { background: #e4e4e7; }
+.accent-amber { background: #737373; }
+.accent-green { background: #d4d4d4; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

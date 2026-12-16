@@ -34,17 +34,19 @@ export function OutcomeLog() {
   }, []);
 
   return (
-    <div className="card">
+    <div className="card overflow-hidden">
       <div className="flex items-center justify-between px-5 py-4">
         <div className="flex items-center gap-2">
-          <History size={16} className="text-ink-faint" />
-          <h3 className="text-sm font-semibold">Outcome log</h3>
+          <History size={16} className="text-ink" />
+          <h3 className="text-base font-bold tracking-[-0.02em]">Outcome log</h3>
         </div>
-        <span className="text-xs text-ink-faint">{outcomes.length} recorded</span>
+        <span className="rounded-md border border-paper-border bg-paper-soft px-2 py-0.5 font-mono text-[11px] font-medium text-ink-muted tnum">
+          {outcomes.length} recorded
+        </span>
       </div>
       <div className="hairline" />
       {!loaded ? (
-        <div className="px-5 py-8 text-center text-sm text-ink-faint">Loading…</div>
+        <div className="px-5 py-8 text-center font-mono text-xs text-ink-faint">Loading…</div>
       ) : outcomes.length === 0 ? (
         <div className="px-5 py-8 text-center text-sm text-ink-faint">
           No outcomes recorded yet. Open a client and record what happened to its recommendation.
@@ -52,14 +54,14 @@ export function OutcomeLog() {
       ) : (
         <ul className="divide-y divide-paper-line">
           {outcomes.map((o) => (
-            <li key={o.id} className="flex items-center justify-between gap-4 px-5 py-3">
+            <li key={o.id} className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-paper-soft">
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium">{o.clientName}</div>
+                <div className="truncate text-sm font-semibold">{o.clientName}</div>
                 <div className="truncate text-xs text-ink-faint">{o.action}{o.note ? ` — ${o.note}` : ""}</div>
               </div>
               <div className="shrink-0 text-right">
-                <div className="text-xs font-semibold">{RESULT_LABEL[o.result] ?? o.result}</div>
-                <div className="text-[11px] text-ink-faint">{new Date(o.recordedAt).toLocaleDateString()}</div>
+                <div className="chip-green">{RESULT_LABEL[o.result] ?? o.result}</div>
+                <div className="mt-1 font-mono text-[11px] text-ink-faint tnum">{new Date(o.recordedAt).toLocaleDateString()}</div>
               </div>
             </li>
           ))}

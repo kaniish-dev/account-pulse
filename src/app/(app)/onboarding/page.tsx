@@ -11,7 +11,7 @@ export default async function OnboardingPage() {
       <PageHeader
         kicker="Onboarding"
         title="Add a client"
-        description="Set the monthly scope and add-ons, then bring in the data — upload your centralized KPI sheet or connect GA4 and Search Console. The client then appears in the portfolio with its health, action and forecast."
+        description="Configure client details, monthly scope, add-ons, and live data sources."
       />
       <Onboarding managers={managers} />
     </div>

@@ -33,8 +33,8 @@ export default function MethodPage() {
             fixed formulas. Same input, same answer, every time — fast, cheap and auditable.
           </p>
         </div>
-        <div className="card card-pad bg-ink text-white">
-          <div className="flex items-center gap-2"><Sparkles size={16} /><h3 className="text-sm font-semibold">AI only judges</h3></div>
+        <div className="card card-pad border-ink bg-ink text-white shadow-tactile-sm">
+          <div className="flex items-center gap-2"><Sparkles size={16} /><h3 className="text-base font-bold tracking-[-0.02em]">AI only judges</h3></div>
           <p className="mt-2 text-sm leading-relaxed text-white/70">
             The one AI step is writing the four drafts. Rules feed it clean, structured facts and check its output
             (length, no invented numbers) before anything reaches a client. It never touches a calculation.

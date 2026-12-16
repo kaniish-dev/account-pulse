@@ -1,13 +1,12 @@
 import { promises as fs } from "fs";
-import path from "path";
+import { DATA_DIR, dataFilePath } from "./runtimeData";
 import type { Client, AccountManager } from "./types";
 import { CLIENTS, MANAGERS } from "./data/seed";
 import { getSupabaseAdmin, supabaseConfigured } from "./supabase";
 
-// Local JSON persistence for onboarded clients when Supabase isn't configured.
-// Survives dev-server restarts; swap to Supabase by setting the env keys.
-const DATA_DIR = path.join(process.cwd(), ".data");
-const CLIENTS_FILE = path.join(DATA_DIR, "clients.json");
+// Local JSON persistence for onboarded clients when Supabase isn't configured
+// or its tables haven't been created yet.
+const CLIENTS_FILE = dataFilePath("clients.json");
 
 async function readLocalClients(): Promise<Client[]> {
   try {
@@ -24,18 +23,16 @@ async function writeLocalClients(clients: Client[]): Promise<void> {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Data layer. Today it serves the built-in sample dataset.
-// When Supabase is configured, client/manager reads and outcome
-// writes move to the `ap_clients` / `ap_outcomes` tables — the
-// single source of truth the deck's checklist asks for.
+// Data layer. Uses Supabase (`ap_clients` / `ap_outcomes`) when
+// configured and schema is present; falls back cleanly otherwise.
 // ─────────────────────────────────────────────────────────────
 
 export async function getClients(): Promise<Client[]> {
   if (supabaseConfigured) {
     const sb = getSupabaseAdmin();
     if (sb) {
-      const { data } = await sb.from("ap_clients").select("data");
-      if (data && data.length) return data.map((r: { data: Client }) => r.data);
+      const { data, error } = await sb.from("ap_clients").select("data");
+      if (!error && data && data.length) return data.map((r: { data: Client }) => r.data);
     }
   }
   return [...CLIENTS, ...(await readLocalClients())];
@@ -45,8 +42,8 @@ export async function addClient(client: Client): Promise<Client> {
   if (supabaseConfigured) {
     const sb = getSupabaseAdmin();
     if (sb) {
-      await sb.from("ap_clients").upsert({ id: client.id, data: client });
-      return client;
+      const { error } = await sb.from("ap_clients").upsert({ id: client.id, data: client });
+      if (!error) return client;
     }
   }
   const local = await readLocalClients();
@@ -90,8 +87,11 @@ export async function getOutcomes(): Promise<Outcome[]> {
   if (supabaseConfigured) {
     const sb = getSupabaseAdmin();
     if (sb) {
-      const { data } = await sb.from("ap_outcomes").select("*").order("recordedAt", { ascending: false });
-      if (data) return data as Outcome[];
+      const { data, error } = await sb
+        .from("ap_outcomes")
+        .select("*")
+        .order("recordedAt", { ascending: false });
+      if (!error && data) return data as Outcome[];
     }
   }
   return [...memoryOutcomes].reverse();
@@ -102,8 +102,8 @@ export async function addOutcome(o: Omit<Outcome, "id" | "recordedAt">): Promise
   if (supabaseConfigured) {
     const sb = getSupabaseAdmin();
     if (sb) {
-      await sb.from("ap_outcomes").insert(outcome);
-      return outcome;
+      const { error } = await sb.from("ap_outcomes").insert(outcome);
+      if (!error) return outcome;
     }
   }
   memoryOutcomes.push(outcome);

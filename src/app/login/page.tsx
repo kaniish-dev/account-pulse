@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { Magnetic, PulseWaveform } from "@/components/Tactile";
 
 export default function LoginPage() {
   const { user, loading, firebaseEnabled, signInEmail, signUpEmail, signInGoogle, signInDemo } = useAuth();
@@ -56,55 +57,62 @@ export default function LoginPage() {
     <div className="grid min-h-screen lg:grid-cols-2">
       {/* Brand panel */}
       <div className="relative hidden flex-col justify-between bg-ink p-12 text-white lg:flex">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-ink">
-            <Activity size={20} strokeWidth={2.4} />
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-ink shadow-[3px_3px_0px_#404040]">
+            <PulseWaveform size={20} />
           </div>
-          <span className="text-base font-semibold">Account Pulse</span>
+          <div>
+            <div className="font-display text-base font-bold tracking-[-0.02em]">Account Pulse</div>
+          </div>
         </div>
         <div>
-          <h1 className="max-w-md text-3xl font-semibold leading-tight tracking-tight">
+          <div className="mb-3 font-mono text-[11px] uppercase tracking-[0.16em] text-white/50">
+            Client Intelligence Engine
+          </div>
+          <h1 className="max-w-md text-4xl font-extrabold leading-[1.1] tracking-[-0.035em]">
             Rescue, retain or expand — one clear action per client.
           </h1>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-white/60">
-            Account Pulse reads every client&apos;s results, relationship and workload, then tells the
-            account manager what to do next and drafts it. The maths is done by rules; the AI only
-            handles the judgment.
+          <p className="mt-4 max-w-md text-sm leading-relaxed text-white/65">
+            Account Pulse unifies client health, SEO &amp; GEO performance, monthly deliverables,
+            and account profitability in one workspace.
           </p>
         </div>
-        <div className="text-[11px] text-white/40">Prototype · all clients and figures are fictional sample data.</div>
+        <div className="font-mono text-[11px] text-white/40">O Positive · Client Intelligence Workspace</div>
       </div>
 
       {/* Form panel */}
       <div className="flex items-center justify-center bg-paper-soft p-6">
-        <div className="w-full max-w-sm">
+        <div className="w-full max-w-sm rounded-2xl border border-[#E2E2E2] bg-white p-7 shadow-tactile-sm">
           <div className="mb-6 lg:hidden">
-            <div className="flex items-center gap-2 text-ink">
-              <Activity size={20} />
-              <span className="font-semibold">Account Pulse</span>
+            <div className="flex items-center gap-2.5 text-ink">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-white">
+                <PulseWaveform size={16} />
+              </span>
+              <span className="font-display font-bold tracking-[-0.02em]">Account Pulse</span>
             </div>
           </div>
-          <h2 className="text-xl font-semibold tracking-tight">
+          <div className="kicker">{mode === "in" ? "Workspace Access" : "New Account"}</div>
+          <h2 className="mt-1.5 text-2xl font-extrabold tracking-[-0.03em]">
             {mode === "in" ? "Sign in" : "Create account"}
           </h2>
           <p className="mt-1 text-sm text-ink-faint">
-            {firebaseEnabled ? "Use your O Positive account." : "Dev mode — any email works, or jump straight into the demo."}
+            {firebaseEnabled ? "Use your O Positive account." : "Sign in with your O Positive email or open the workspace."}
           </p>
 
-          <form onSubmit={submit} className="mt-6 space-y-3">
+          <form onSubmit={submit} className="mt-6 space-y-3.5">
             <div>
-              <label className="mb-1 block text-xs font-medium text-ink-muted">Email</label>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">Email</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@opositive.io"
-                className="w-full rounded-lg border border-paper-line bg-white px-3 py-2 text-sm outline-none focus:border-ink"
+                className="inp"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-ink-muted">Password</label>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">Password</label>
               <input
                 type="password"
                 required
@@ -112,33 +120,37 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full rounded-lg border border-paper-line bg-white px-3 py-2 text-sm outline-none focus:border-ink"
+                className="inp"
               />
             </div>
-            {error && <div className="rounded-lg bg-paper-muted px-3 py-2 text-xs text-ink">{error}</div>}
-            <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-50">
-              {mode === "in" ? "Sign in" : "Create account"} <ArrowRight size={16} />
-            </button>
+            {error && <div className="rounded-xl border border-ink bg-paper-muted px-3 py-2 text-xs font-medium text-ink">{error}</div>}
+            <Magnetic className="w-full" strength={0.14} maxOffset={4}>
+              <button type="submit" disabled={busy} className="group btn-primary w-full disabled:opacity-50">
+                <span>{mode === "in" ? "Sign in" : "Create account"}</span>
+                <ArrowRight size={16} className="arrow-bounce" />
+              </button>
+            </Magnetic>
           </form>
 
-          <div className="my-4 flex items-center gap-3 text-xs text-ink-faint">
+          <div className="my-5 flex items-center gap-3 font-mono text-[11px] uppercase text-ink-faint">
             <div className="h-px flex-1 bg-paper-line" /> or <div className="h-px flex-1 bg-paper-line" />
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <button onClick={google} disabled={busy} className="btn-ghost w-full">
               Continue with Google
             </button>
             {!firebaseEnabled && (
-              <button onClick={demo} disabled={busy} className="btn-ghost w-full">
-                Enter the demo →
+              <button onClick={demo} disabled={busy} className="group btn-ghost w-full">
+                <span>Enter workspace</span>
+                <ArrowRight size={15} className="arrow-bounce" />
               </button>
             )}
           </div>
 
           <button
             onClick={() => setMode(mode === "in" ? "up" : "in")}
-            className="mt-6 w-full text-center text-xs text-ink-faint hover:text-ink"
+            className="mt-6 w-full text-center font-mono text-xs text-ink-faint underline-offset-4 hover:text-ink hover:underline"
           >
             {mode === "in" ? "No account? Create one" : "Already have an account? Sign in"}
           </button>

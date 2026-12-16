@@ -1,0 +1,961 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import clsx from "clsx";
+import {
+  Activity,
+  Check,
+  Database,
+  FolderKanban,
+  Hash,
+  KeyRound,
+  Mail,
+  MessageSquare,
+  Puzzle,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Search,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import type { AccountManager, Currency } from "@/lib/types";
+import type { ScopeRole } from "@/lib/scopeMaster";
+import type { AddOnConfig, AddOnKey, WorkspaceSettings } from "@/lib/settingsStore";
+import { NumericStepperField } from "./Tactile";
+import { StatTile } from "./ui";
+
+export interface IntegrationsSummary {
+  firebase: { configured: boolean; projectId: string | null; measurementId: string | null };
+  supabase: { configured: boolean; url: string | null };
+  dataforseo: { configured: boolean; login: string | null };
+  serpapi: { configured: boolean };
+  googleSheets?: { configured: boolean; defaultSheetId: string | null };
+  radar37?: { configured: boolean; url: string };
+  googleOAuth: { configured: boolean };
+  llm: { configured: boolean; provider: string | null };
+}
+
+export interface DataCounts {
+  clients: number;
+  outcomes: number;
+  catalogueActivities: number;
+  scopeItems: number;
+  geoObservations: number;
+}
+
+type ProbeKey = "supabase" | "dataforseo" | "serpapi" | "google_sheets" | "radar37";
+
+const ADD_ON_META: {
+  key: AddOnKey;
+  name: string;
+  category: string;
+  description: string;
+  placeholder: string;
+  icon: "teams" | "outlook" | "gmail" | "slack" | "basecamp" | "data";
+}[] = [
+  {
+    key: "teams",
+    name: "Microsoft Teams integration",
+    category: "Messaging",
+    description: "Route at-risk client alerts, scope overrun notices, and weekly pulse summaries to a Teams channel.",
+    placeholder: "Teams webhook URL or channel name",
+    icon: "teams",
+  },
+  {
+    key: "outlook",
+    name: "Outlook integration",
+    category: "Email",
+    description: "Connect an Outlook mailbox for client thread tracking and one-click rescue/wins draft handoff.",
+    placeholder: "Mailbox email (e.g. am@company.com)",
+    icon: "outlook",
+  },
+  {
+    key: "gmail",
+    name: "Gmail integration",
+    category: "Email",
+    description: "Connect Gmail to sync client review follow-ups and open drafted pitches directly in compose.",
+    placeholder: "Gmail address (e.g. am@company.com)",
+    icon: "gmail",
+  },
+  {
+    key: "slack",
+    name: "Slack integration",
+    category: "Messaging",
+    description: "Post instant Slack notifications when client health drops or repeated out-of-scope requests cross 3×.",
+    placeholder: "Slack #channel or webhook URL",
+    icon: "slack",
+  },
+  {
+    key: "basecamp",
+    name: "Basecamp integration",
+    category: "Project Mgmt",
+    description: "Sync Scope Master deliverables, due dates, and client approval statuses with Basecamp to-dos.",
+    placeholder: "Basecamp account / project ID",
+    icon: "basecamp",
+  },
+  {
+    key: "google_sheets",
+    name: "Google Sheets (Master SEP Live)",
+    category: "SEP Sync",
+    description: "Read-only live sync from client Master SEP Google Sheets instead of manual .xlsx uploads.",
+    placeholder: "Google Sheet ID or shared spreadsheet URL",
+    icon: "data",
+  },
+  {
+    key: "radar37",
+    name: "Radar 37 (GEO / AI Visibility)",
+    category: "AI Search",
+    description: "Sync AI Visibility %, prompt citations, brand mentions, and Share of Voice into client health & PPTX slides.",
+    placeholder: "Radar 37 API workspace / project key",
+    icon: "data",
+  },
+  {
+    key: "ahrefs",
+    name: "Ahrefs (DR & Referring Domains)",
+    category: "Authority",
+    description: "Supply verified DR, referring domains, and backlink velocity for Blueprint Section 9 independent projections.",
+    placeholder: "Ahrefs API v3 token reference or project",
+    icon: "data",
+  },
+  {
+    key: "google_calendar",
+    name: "Google / Outlook Calendar",
+    category: "Governance",
+    description: "Track client call cadence and meeting governance KPIs for the BGO/AM Coordination health pillar.",
+    placeholder: "Calendar email or shared calendar ID",
+    icon: "outlook",
+  },
+  {
+    key: "google_keyword_planner",
+    name: "Google Keyword Planner",
+    category: "Keyword Research",
+    description: "Fetch search volumes, CPC bids, and keyword ideas via DataForSEO Google Ads endpoints or native Google Ads Developer Token + Customer ID.",
+    placeholder: "Customer ID (or DataForSEO Google Ads fallback)",
+    icon: "data",
+  },
+];
+
+function AddOnIcon({ kind }: { kind: "teams" | "outlook" | "gmail" | "slack" | "basecamp" | "data" }) {
+  if (kind === "teams") return <MessageSquare size={16} />;
+  if (kind === "outlook" || kind === "gmail") return <Mail size={16} />;
+  if (kind === "slack") return <Hash size={16} />;
+  if (kind === "data") return <Database size={16} />;
+  return <FolderKanban size={16} />;
+}
+
+export function SettingsView({
+  initialSettings,
+  integrations,
+  counts,
+  managers,
+}: {
+  initialSettings: WorkspaceSettings;
+  integrations: IntegrationsSummary;
+  counts: DataCounts;
+  managers: AccountManager[];
+}) {
+  const [settings, setSettings] = useState<WorkspaceSettings>(initialSettings);
+  const [saving, setSaving] = useState(false);
+  const [savedToast, setSavedToast] = useState("");
+  const [error, setError] = useState("");
+  const [probes, setProbes] = useState<
+    Record<ProbeKey, { loading: boolean; ok?: boolean; message?: string }>
+  >({
+    supabase: { loading: false },
+    dataforseo: { loading: false },
+    serpapi: { loading: false },
+    google_sheets: { loading: false },
+    radar37: { loading: false },
+  });
+  const [aiGov, setAiGov] = useState<{
+    activeRole: string;
+    canViewAiCosts: boolean;
+    spend: { spentUsd: number; budgetUsd: number; pctUsed: number; budgetExhausted: boolean };
+    fallbackEnabled: boolean;
+    logs: {
+      id: string;
+      provider: string;
+      model: string;
+      operation: string;
+      clientId: string;
+      inputTokens: number;
+      outputTokens: number;
+      costUsd: number;
+      cacheHit: boolean;
+      fallbackUsed: boolean;
+      timestamp: string;
+    }[];
+  } | null>(null);
+  const [budgetInput, setBudgetInput] = useState("50");
+  const [dfsLogin, setDfsLogin] = useState(integrations.dataforseo.login ?? "");
+  const [dfsPassword, setDfsPassword] = useState("");
+  const [savingDfs, setSavingDfs] = useState(false);
+  const [radarToken, setRadarToken] = useState("");
+  const [savingRadar, setSavingRadar] = useState(false);
+
+  async function saveRadar37Token() {
+    if (!radarToken.trim()) return;
+    setSavingRadar(true);
+    setError("");
+    try {
+      const res = await fetch("/api/radar37", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_config",
+          url: integrations.radar37?.url || "https://app.aham37.com/mcp",
+          token: radarToken.trim(),
+        }),
+      });
+      const j = await res.json();
+      setRadarToken("");
+      setProbes((p) => ({
+        ...p,
+        radar37: { loading: false, ok: Boolean(j.ok), message: j.probe?.message },
+      }));
+      setSavedToast(j.ok ? "Radar37 MCP connected." : "Saved Radar37 token — see probe message.");
+      setTimeout(() => setSavedToast(""), 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save Radar37 MCP token.");
+    } finally {
+      setSavingRadar(false);
+    }
+  }
+
+  async function saveDataForSeoCreds() {
+    if (!dfsLogin.trim() || !dfsPassword.trim()) return;
+    setSavingDfs(true);
+    setError("");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dataforseoCredentials: { login: dfsLogin.trim(), password: dfsPassword.trim() },
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? "Failed to update DataForSEO credentials.");
+      setDfsPassword("");
+      setSavedToast("DataForSEO credentials updated — testing connection…");
+      setTimeout(() => setSavedToast(""), 3000);
+      await runProbe("dataforseo");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save DataForSEO credentials.");
+    } finally {
+      setSavingDfs(false);
+    }
+  }
+
+  useEffect(() => {
+    fetch("/api/blueprint")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.monthlyAiSpend && j?.ops) {
+          setAiGov({
+            activeRole: j.ops.activeRole,
+            canViewAiCosts: Boolean(j.permissions?.canViewAiCosts),
+            spend: j.monthlyAiSpend,
+            fallbackEnabled: Boolean(j.ops.aiFallbackEnabled),
+            logs: j.ops.aiUsageLogs ?? [],
+          });
+          setBudgetInput(String(j.monthlyAiSpend.budgetUsd));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function saveAiBudget() {
+    const res = await fetch("/api/blueprint", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_ai_budget",
+        budgetUsd: Number(budgetInput) || 0,
+        fallbackEnabled: true,
+      }),
+    });
+    const j = await res.json();
+    if (res.ok && j?.monthlyAiSpend) {
+      setAiGov({
+        activeRole: j.ops.activeRole,
+        canViewAiCosts: Boolean(j.permissions?.canViewAiCosts),
+        spend: j.monthlyAiSpend,
+        fallbackEnabled: Boolean(j.ops.aiFallbackEnabled),
+        logs: j.ops.aiUsageLogs ?? [],
+      });
+      setSavedToast("AI budget cap updated");
+      setTimeout(() => setSavedToast(""), 2500);
+    }
+  }
+
+  async function persistSettings(next: WorkspaceSettings, toastMsg: string) {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed to save settings.");
+      setSettings(data.settings);
+      setSavedToast(toastMsg);
+      setTimeout(() => setSavedToast(""), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    await persistSettings(settings, "Settings saved");
+  }
+
+  function updateAddOn(key: AddOnKey, patch: Partial<AddOnConfig>, autoPersist = false) {
+    const next: WorkspaceSettings = {
+      ...settings,
+      addOns: {
+        ...settings.addOns,
+        [key]: { ...settings.addOns[key], ...patch },
+      },
+    };
+    setSettings(next);
+    if (autoPersist) {
+      void persistSettings(next, "Add-on updated");
+    }
+  }
+
+  async function resetDefaults() {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resetDefaults: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed to reset.");
+      setSettings(data.settings);
+      setSavedToast("Defaults restored");
+      setTimeout(() => setSavedToast(""), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset defaults.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runProbe(key: ProbeKey) {
+    setProbes((p) => ({ ...p, [key]: { loading: true } }));
+    try {
+      const res = await fetch(`/api/settings?probe=${key}`, { cache: "no-store" });
+      const data = (await res.json()) as { ok: boolean; message: string };
+      setProbes((p) => ({ ...p, [key]: { loading: false, ok: data.ok, message: data.message } }));
+    } catch (err) {
+      setProbes((p) => ({
+        ...p,
+        [key]: { loading: false, ok: false, message: err instanceof Error ? err.message : "Probe failed" },
+      }));
+    }
+  }
+
+  return (
+    <div className="animate-fade-in space-y-7">
+      {/* Workspace Data Snapshot */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatTile label="Active clients" value={counts.clients} sub="Portfolio accounts" emphasis />
+        <StatTile label="Scope activities" value={counts.catalogueActivities} sub="Master catalogue" />
+        <StatTile label="Planned deliverables" value={counts.scopeItems} sub={`${counts.geoObservations} GEO logs`} />
+        <StatTile label="Outcome log" value={counts.outcomes} sub="Recorded decisions" />
+      </div>
+
+      {error && (
+        <div className="animate-pop-in rounded-xl border-[1.5px] border-ink bg-white px-4 py-3 text-sm font-medium text-ink shadow-tactile-xs">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        {/* Workspace Preferences Form */}
+        <form onSubmit={save} className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card lg:col-span-3 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-paper-line pb-4">
+            <div>
+              <div className="kicker">01 // Workspace Preferences</div>
+              <h3 className="mt-1 text-lg font-bold tracking-[-0.03em]">General &amp; defaults</h3>
+            </div>
+            {savedToast && (
+              <span className="animate-pop-in inline-flex items-center gap-1 rounded-full bg-ink px-3 py-1 font-mono text-[11px] font-semibold text-white">
+                <Check size={12} /> {savedToast}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                Workspace name
+              </label>
+              <input
+                value={settings.workspaceName}
+                onChange={(e) => setSettings({ ...settings, workspaceName: e.target.value })}
+                className="inp"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                Default currency
+              </label>
+              <select
+                value={settings.defaultCurrency}
+                onChange={(e) => setSettings({ ...settings, defaultCurrency: e.target.value as Currency })}
+                className="inp font-mono text-xs"
+              >
+                <option value="INR">INR (₹)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                AI draft tone
+              </label>
+              <select
+                value={settings.aiDraftTone}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    aiDraftTone: e.target.value as WorkspaceSettings["aiDraftTone"],
+                  })
+                }
+                className="inp text-xs"
+              >
+                <option value="concise">Concise (direct AM brief)</option>
+                <option value="consultative">Consultative (collaborative)</option>
+                <option value="executive">Executive (board-ready)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                Blended unpaid rate (₹/hr)
+              </label>
+              <NumericStepperField
+                value={settings.blendedHourlyRate}
+                onChange={(v) => setSettings({ ...settings, blendedHourlyRate: v })}
+                step={250}
+                min={500}
+                prefix="₹"
+                suffix="/hr"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                Workload early-alert threshold
+              </label>
+              <NumericStepperField
+                value={settings.workloadAlertPct}
+                onChange={(v) => setSettings({ ...settings, workloadAlertPct: Math.min(100, Math.max(50, v)) })}
+                step={5}
+                min={50}
+                suffix="%"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                Default Scope Master period
+              </label>
+              <input
+                value={settings.defaultScopePeriod}
+                onChange={(e) => setSettings({ ...settings, defaultScopePeriod: e.target.value })}
+                placeholder="2026-12"
+                className="inp font-mono text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                Default Scope Master role
+              </label>
+              <select
+                value={settings.defaultScopeRole}
+                onChange={(e) => setSettings({ ...settings, defaultScopeRole: e.target.value as ScopeRole })}
+                className="inp text-xs"
+              >
+                <option value="admin">Admin</option>
+                <option value="team">Team</option>
+                <option value="client">Client (Read-only)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-paper-line pt-4">
+            <button type="button" onClick={resetDefaults} disabled={saving} className="btn-ghost px-3.5 py-2 text-xs">
+              <RotateCcw size={14} /> Reset defaults
+            </button>
+            <button type="submit" disabled={saving} className="btn-primary px-4 py-2 text-xs">
+              <Save size={14} /> {saving ? "Saving…" : "Save preferences"}
+            </button>
+          </div>
+        </form>
+
+        {/* Account Managers Roster */}
+        <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card lg:col-span-2 sm:p-7">
+          <div className="flex items-center gap-2 border-b border-paper-line pb-4">
+            <Users size={16} />
+            <div>
+              <div className="kicker">02 // Capacity Roster</div>
+              <h3 className="mt-0.5 text-lg font-bold tracking-[-0.03em]">Account managers</h3>
+            </div>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-ink-faint">
+            Free pitch hours determine how many eligible expansion opportunities fit into each AM&apos;s monthly capacity.
+          </p>
+          <ul className="mt-4 divide-y divide-paper-line rounded-xl border border-paper-border bg-paper-soft/60">
+            {managers.map((m) => (
+              <li key={m.name} className="flex items-center justify-between px-4 py-3">
+                <span className="text-sm font-semibold text-ink">{m.name}</span>
+                <span className="rounded-md border border-paper-border bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-ink tnum">
+                  {m.freeHours} hrs free
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Connected Integrations & Live Probes */}
+      <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-7">
+        <div className="border-b border-paper-line pb-4">
+          <div className="kicker">03 // Connected Stack</div>
+          <h3 className="mt-1 text-lg font-bold tracking-[-0.03em]">Integrations &amp; API health</h3>
+          <p className="mt-1 text-xs text-ink-faint">
+            Server-side credentials are read from <code className="font-mono">.env</code> and never exposed to the browser. Run a live check below to verify external connectivity.
+          </p>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {/* Firebase */}
+          <IntegrationCard
+            icon={<KeyRound size={16} />}
+            name="Firebase Auth & Analytics"
+            configured={integrations.firebase.configured}
+            detail={
+              integrations.firebase.configured
+                ? `Project: ${integrations.firebase.projectId}${integrations.firebase.measurementId ? ` · ${integrations.firebase.measurementId}` : ""}`
+                : "Running in dev fallback auth mode"
+            }
+          />
+
+          {/* Supabase */}
+          <IntegrationCard
+            icon={<Database size={16} />}
+            name="Supabase Database"
+            configured={integrations.supabase.configured}
+            detail={
+              integrations.supabase.configured
+                ? integrations.supabase.url ?? "Configured"
+                : "Using local .data/clients.json fallback"
+            }
+            probe={probes.supabase}
+            onProbe={() => runProbe("supabase")}
+          />
+
+          {/* DataForSEO */}
+          <div className="space-y-2">
+            <IntegrationCard
+              icon={<Activity size={16} />}
+              name="DataForSEO API"
+              configured={integrations.dataforseo.configured}
+              detail={
+                integrations.dataforseo.configured
+                  ? `Login: ${dfsLogin || integrations.dataforseo.login}`
+                  : "Credentials not set in .env"
+              }
+              probe={probes.dataforseo}
+              onProbe={() => runProbe("dataforseo")}
+            />
+            <div className="grid grid-cols-[1fr_1fr_auto] gap-2 rounded-xl border border-paper-border bg-paper-soft/40 p-2.5">
+              <input
+                value={dfsLogin}
+                onChange={(e) => setDfsLogin(e.target.value)}
+                placeholder="DataForSEO API login"
+                className="inp py-1 font-mono text-[11px]"
+              />
+              <input
+                type="password"
+                value={dfsPassword}
+                onChange={(e) => setDfsPassword(e.target.value)}
+                placeholder="New API password"
+                className="inp py-1 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                disabled={savingDfs || !dfsLogin.trim() || !dfsPassword.trim()}
+                onClick={saveDataForSeoCreds}
+                className="btn-primary px-3 py-1 text-[11px] disabled:opacity-40"
+              >
+                {savingDfs ? "Saving…" : "Update & Test"}
+              </button>
+            </div>
+          </div>
+
+          {/* SerpApi */}
+          <IntegrationCard
+            icon={<Search size={16} />}
+            name="SerpApi (Live Google SERP)"
+            configured={integrations.serpapi.configured}
+            detail={integrations.serpapi.configured ? "API key active (server-only)" : "SERPAPI_API_KEY not set"}
+            probe={probes.serpapi}
+            onProbe={() => runProbe("serpapi")}
+          />
+
+          {/* Google Sheets Service Account */}
+          <IntegrationCard
+            icon={<Sparkles size={16} />}
+            name="Google Sheets Live Sync (Service Account)"
+            configured={Boolean(integrations.googleSheets?.configured)}
+            detail={
+              integrations.googleSheets?.configured
+                ? `Default Sheet: ${integrations.googleSheets.defaultSheetId ?? "Map per client in Reports"}`
+                : "Set GOOGLE_SERVICE_ACCOUNT_FILE & GOOGLE_SHEET_ID in .env"
+            }
+            probe={probes.google_sheets}
+            onProbe={() => runProbe("google_sheets")}
+          />
+
+          {/* Radar37 MCP */}
+          <div className="space-y-2">
+            <IntegrationCard
+              icon={<Sparkles size={16} />}
+              name="Radar 37 MCP (GEO / AI Visibility)"
+              configured={Boolean(integrations.radar37?.configured)}
+              detail={integrations.radar37?.url || "https://app.aham37.com/mcp"}
+              probe={probes.radar37}
+              onProbe={() => runProbe("radar37")}
+            />
+            <div className="grid grid-cols-[1fr_auto] gap-2 rounded-xl border border-paper-border bg-paper-soft/40 p-2.5">
+              <input
+                type="password"
+                value={radarToken}
+                onChange={(e) => setRadarToken(e.target.value)}
+                placeholder="Paste Radar37 Bearer token (OAuth: clerk.aham37.com)"
+                className="inp py-1 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                disabled={savingRadar || !radarToken.trim()}
+                onClick={saveRadar37Token}
+                className="btn-primary px-3 py-1 text-[11px] disabled:opacity-40"
+              >
+                {savingRadar ? "Testing…" : "Save & Test"}
+              </button>
+            </div>
+          </div>
+
+          {/* Google OAuth */}
+          <IntegrationCard
+            icon={<Sparkles size={16} />}
+            name="Google GA4 / Search Console OAuth"
+            configured={integrations.googleOAuth.configured}
+            detail={
+              integrations.googleOAuth.configured
+                ? "OAuth client configured"
+                : "Optional — property IDs are recorded; sheet uploads supply clicks"
+            }
+          />
+
+          {/* AI Model */}
+          <IntegrationCard
+            icon={<Sparkles size={16} />}
+            name="AI Draft Model"
+            configured={integrations.llm.configured}
+            detail={
+              integrations.llm.configured
+                ? `Provider: ${integrations.llm.provider}`
+                : "Optional — using deterministic rule-checked templates"
+            }
+          />
+        </div>
+      </div>
+
+      {/* Add-ons: Teams, Outlook, Gmail, Slack, Basecamp */}
+      <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-paper-line pb-4">
+          <div className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-soft text-ink">
+              <Puzzle size={16} />
+            </span>
+            <div>
+              <div className="kicker">04 // Add-ons</div>
+              <h3 className="mt-0.5 text-lg font-bold tracking-[-0.03em]">Workflow &amp; communication add-ons</h3>
+              <p className="mt-1 text-xs text-ink-faint">
+                Enable and configure optional delivery, email, and team alert integrations. Connecting records your destination target until live OAuth/webhook dispatch is authorised.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => persistSettings(settings, "Add-ons saved")}
+            disabled={saving}
+            className="btn-primary px-4 py-2 text-xs"
+          >
+            <Save size={14} /> {saving ? "Saving…" : "Save add-ons"}
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {ADD_ON_META.map((addon) => {
+            const cfg = settings.addOns[addon.key];
+            return (
+              <div
+                key={addon.key}
+                className={clsx(
+                  "rounded-xl border p-4 transition-all duration-200 ease-spring",
+                  cfg.enabled
+                    ? "border-[1.5px] border-ink bg-white shadow-tactile-xs"
+                    : "border-paper-border bg-paper-soft/60 hover:border-ink/40"
+                )}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      className={clsx(
+                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border",
+                        cfg.enabled
+                          ? "border-ink bg-ink text-white"
+                          : "border-paper-border bg-white text-ink"
+                      )}
+                    >
+                      <AddOnIcon kind={addon.icon} />
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-ink">{addon.name}</span>
+                        <span className="rounded-md border border-paper-border bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-faint">
+                          {addon.category}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-ink-faint">{addon.description}</p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={cfg.enabled}
+                    onClick={() => updateAddOn(addon.key, { enabled: !cfg.enabled }, true)}
+                    className={clsx(
+                      "shrink-0 rounded-full px-2.5 py-1 font-mono text-[10px] font-bold transition-all",
+                      cfg.enabled
+                        ? "border border-[#16A34A]/25 bg-[#DCFCE7] text-[#16A34A]"
+                        : "border border-gray-200 bg-gray-100 text-[#6B7280] hover:border-ink hover:text-ink"
+                    )}
+                  >
+                    {cfg.enabled ? "Enabled" : "Off"}
+                  </button>
+                </div>
+
+                <div className="mt-3 grid gap-2 border-t border-paper-line pt-3 sm:grid-cols-[1.4fr_1fr]">
+                  <input
+                    value={cfg.target}
+                    onChange={(e) => updateAddOn(addon.key, { target: e.target.value })}
+                    placeholder={addon.placeholder}
+                    className="inp py-1.5 font-mono text-xs"
+                  />
+                  <select
+                    value={cfg.notifyOn}
+                    onChange={(e) =>
+                      updateAddOn(addon.key, {
+                        notifyOn: e.target.value as AddOnConfig["notifyOn"],
+                      })
+                    }
+                    className="inp py-1.5 text-xs"
+                  >
+                    <option value="all">All alerts &amp; drafts</option>
+                    <option value="risk-only">At-risk &amp; over-plan only</option>
+                    <option value="weekly-digest">Weekly digest</option>
+                  </select>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Section 05 // AI Usage & Token Cost Governance */}
+      {aiGov && (
+        <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-paper-line pb-4">
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-soft text-ink">
+                <Sparkles size={16} />
+              </span>
+              <div>
+                <div className="kicker">05 // AI Cost Governance</div>
+                <h3 className="mt-0.5 text-lg font-bold tracking-[-0.03em]">
+                  AI Usage, Token Spend &amp; Budget Fallback
+                </h3>
+                <p className="mt-1 text-xs text-ink-faint">
+                  Logs every AI call by provider, model, operation, and client. Automatically falls back to deterministic templates if budget is exhausted.
+                </p>
+              </div>
+            </div>
+            {aiGov.canViewAiCosts && (
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs text-ink-faint">Monthly cap ($):</span>
+                <input
+                  type="number"
+                  value={budgetInput}
+                  onChange={(e) => setBudgetInput(e.target.value)}
+                  className="inp w-20 py-1 font-mono text-xs"
+                />
+                <button type="button" onClick={saveAiBudget} className="btn-primary px-3 py-1.5 text-xs">
+                  Save cap
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!aiGov.canViewAiCosts ? (
+            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 font-mono text-xs text-amber-900">
+              AI cost ledger restricted for active role (`{aiGov.activeRole}`). Switch to `Management / Manager` or `Super Administrator` in Team Ops to view token spend details.
+            </div>
+          ) : (
+            <>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-paper-border bg-paper-soft/70 p-3.5">
+                  <div className="font-mono text-[10px] uppercase text-ink-faint">Month-to-Date Spend</div>
+                  <div className="mt-1 font-mono text-xl font-bold tnum">${aiGov.spend.spentUsd.toFixed(4)}</div>
+                </div>
+                <div className="rounded-xl border border-paper-border bg-paper-soft/70 p-3.5">
+                  <div className="font-mono text-[10px] uppercase text-ink-faint">Configured Monthly Cap</div>
+                  <div className="mt-1 font-mono text-xl font-bold tnum">
+                    ${aiGov.spend.budgetUsd} ({aiGov.spend.pctUsed}%)
+                  </div>
+                </div>
+                <div className="rounded-xl border border-paper-border bg-paper-soft/70 p-3.5">
+                  <div className="font-mono text-[10px] uppercase text-ink-faint">Cap Exhaustion Mode</div>
+                  <div className="mt-1 font-mono text-sm font-semibold text-ink">
+                    {aiGov.fallbackEnabled ? "Deterministic Fallback Active" : "Blocked"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-paper-line text-left font-mono text-[10px] uppercase tracking-wider text-ink-faint">
+                      <th className="py-2 pr-3">Operation</th>
+                      <th className="py-2 pr-3">Provider / Model</th>
+                      <th className="py-2 pr-3">Client</th>
+                      <th className="py-2 pr-3 text-right tnum">Tokens (In/Out)</th>
+                      <th className="py-2 text-right tnum">Est. Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-paper-line">
+                    {aiGov.logs.slice(0, 8).map((l) => (
+                      <tr key={l.id}>
+                        <td className="py-2 pr-3 font-medium">
+                          {l.operation}
+                          {l.fallbackUsed && (
+                            <span className="ml-1.5 rounded bg-paper-soft px-1.5 py-0.5 font-mono text-[10px] text-ink-faint">
+                              fallback
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-ink-faint">
+                          {l.provider} · {l.model}
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-ink-faint">{l.clientId}</td>
+                        <td className="py-2 pr-3 text-right font-mono tnum">
+                          {l.inputTokens} / {l.outputTokens}
+                        </td>
+                        <td className="py-2 text-right font-mono font-semibold tnum">
+                          ${l.costUsd.toFixed(4)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function IntegrationCard({
+  icon,
+  name,
+  configured,
+  detail,
+  probe,
+  onProbe,
+}: {
+  icon: React.ReactNode;
+  name: string;
+  configured: boolean;
+  detail: string;
+  probe?: { loading: boolean; ok?: boolean; message?: string };
+  onProbe?: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-paper-border bg-paper-soft/60 p-4 transition-all hover:border-ink/40">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-white text-ink">
+            {icon}
+          </span>
+          <div>
+            <div className="text-sm font-bold text-ink">{name}</div>
+            <div className="font-mono text-[11px] text-ink-faint">{detail}</div>
+          </div>
+        </div>
+        <span
+          className={clsx(
+            "shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold",
+            configured
+              ? "border border-[#16A34A]/20 bg-[#DCFCE7] text-[#16A34A]"
+              : "border border-gray-200 bg-gray-100 text-[#6B7280]"
+          )}
+        >
+          {configured ? "Configured" : "Fallback"}
+        </span>
+      </div>
+
+      {onProbe && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-paper-line pt-3">
+          <button
+            type="button"
+            onClick={onProbe}
+            disabled={!configured || probe?.loading}
+            className="btn-ghost px-3 py-1.5 text-xs disabled:opacity-40"
+          >
+            <RefreshCw size={12} className={clsx(probe?.loading && "animate-spin")} />
+            {probe?.loading ? "Testing…" : "Test connection"}
+          </button>
+          {probe?.message && (
+            <span
+              className={clsx(
+                "font-mono text-[11px] font-medium",
+                probe.ok ? "text-[#16A34A]" : "text-[#DC2626]"
+              )}
+            >
+              {probe.message}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
