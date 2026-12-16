@@ -10,6 +10,11 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html {
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
 * {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -17,10 +22,16 @@
 }
 
 body {
+  overflow-x: clip;
   background: #f8f8f8;
   color: #0a0a0a;
   font-family: var(--font-sans);
   font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+}
+
+button, a, select, input, textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 h1, h2, h3, h4, .editorial-heading {
@@ -125,6 +136,33 @@ h1, h2, h3, h4, .editorial-heading {
 .accent-red { background: #0a0a0a; }
 .accent-amber { background: #737373; }
 .accent-green { background: #d4d4d4; }
+
+@media (max-width: 639px) {
+  /* Keep inputs >=16px on mobile to prevent iOS Safari zoom-on-focus and honor 44px touch targets */
+  .inp,
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  input[type="search"],
+  input[type="url"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .btn {
+    min-height: 44px;
+  }
+}
+
+@media (hover: none) {
+  .card-interactive:hover,
+  .btn-primary:hover,
+  .btn-ghost:hover {
+    transform: none;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -520,7 +520,7 @@ export function SettingsView({
           </p>
           <ul className="mt-4 divide-y divide-paper-line rounded-xl border border-paper-border bg-paper-soft/60">
             {managers.map((m) => (
-              <li key={m.name} className="flex items-center justify-between px-4 py-3">
+              <li key={m.name} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <span className="text-sm font-semibold text-ink">{m.name}</span>
                 <span className="rounded-md border border-paper-border bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-ink tnum">
                   {m.freeHours} hrs free

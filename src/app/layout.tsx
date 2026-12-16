@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth";
 
@@ -6,6 +6,12 @@ export const metadata: Metadata = {
   title: "Account Pulse — O Positive",
   description:
     "Rescue, retain or expand — one clear action per client, built from results, relationship and workload signals.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

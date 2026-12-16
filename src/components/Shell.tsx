@@ -105,14 +105,34 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { user, loading, signOut, firebaseEnabled } = useAuth();
+  const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoHover, setLogoHover] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
 
+  const activeNav =
+    NAV.find((item) =>
+      item.href === "/" ? pathname === "/" || pathname.startsWith("/clients") : pathname.startsWith(item.href)
+    ) ?? NAV[1];
+
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [mobileOpen]);
 
   if (loading || !user) {
     return (
@@ -147,7 +167,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       {/* Navigation */}
-      <div className="flex-1 px-3 py-2">
+      <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-2">
         <div className="mb-2 px-3 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-neutral-600">
           Workspace
         </div>
@@ -228,30 +248,38 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen border-r border-ink bg-ink lg:block">{SidebarInner}</aside>
 
-      {/* Mobile top bar */}
-      <div className="flex items-center justify-between border-b border-ink bg-ink px-4 py-3 lg:hidden">
-        <Link href="/" className="flex items-center gap-2.5 text-white">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-ink">
+      {/* Mobile sticky top bar */}
+      <div className="sticky top-0 z-40 flex items-center justify-between border-b border-ink bg-ink/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-sm lg:hidden">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5 text-white">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-ink">
             <PulseWaveform size={15} />
           </span>
-          <span className="font-display text-sm font-bold tracking-[-0.02em]">Account Pulse</span>
+          <div className="min-w-0">
+            <div className="truncate font-display text-sm font-bold tracking-[-0.02em]">Account Pulse</div>
+            <div className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-neutral-400">
+              {activeNav.label}
+            </div>
+          </div>
         </Link>
         <button
+          type="button"
           onClick={() => setMobileOpen(true)}
           aria-label="Open menu"
-          className="rounded-lg border border-white/15 p-1.5 text-white transition-colors hover:bg-white/10"
+          aria-expanded={mobileOpen}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 text-white transition-colors hover:bg-white/10 active:scale-95"
         >
           <Menu size={20} />
         </button>
       </div>
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-[1px]" onClick={() => setMobileOpen(false)} />
-          <aside className="animate-fade-in absolute left-0 top-0 h-full w-72 bg-ink shadow-2xl">
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Workspace navigation">
+          <div className="absolute inset-0 bg-black/55 backdrop-blur-[1px]" onClick={() => setMobileOpen(false)} />
+          <aside className="animate-fade-in absolute left-0 top-0 h-full w-[min(18.5rem,86vw)] bg-ink pb-[env(safe-area-inset-bottom)] shadow-2xl">
             <button
+              type="button"
               onClick={() => setMobileOpen(false)}
               aria-label="Close menu"
-              className="absolute right-3 top-5 rounded-lg p-1 text-neutral-400 hover:bg-white/10 hover:text-white"
+              className="absolute right-3 top-5 z-10 flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 hover:bg-white/10 hover:text-white"
             >
               <X size={20} />
             </button>
@@ -261,7 +289,7 @@ export function Shell({ children }: { children: ReactNode }) {
       )}
 
       <main className="min-w-0 bg-paper-soft">
-        <div className="mx-auto max-w-[1180px] px-5 py-7 lg:px-10 lg:py-9">{children}</div>
+        <div className="mx-auto max-w-[1180px] px-3.5 py-5 pb-10 sm:px-5 sm:py-7 lg:px-10 lg:py-9">{children}</div>
       </main>
     </div>
   );

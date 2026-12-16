@@ -81,8 +81,8 @@ export default function LoginPage() {
       </div>
 
       {/* Form panel */}
-      <div className="flex items-center justify-center bg-paper-soft p-6">
-        <div className="w-full max-w-sm rounded-2xl border border-[#E2E2E2] bg-white p-7 shadow-tactile-sm">
+      <div className="flex items-center justify-center bg-paper-soft p-4 sm:p-6">
+        <div className="w-full max-w-sm rounded-2xl border border-[#E2E2E2] bg-white p-5 shadow-tactile-sm sm:p-7">
           <div className="mb-6 lg:hidden">
             <div className="flex items-center gap-2.5 text-ink">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-white">

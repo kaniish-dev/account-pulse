@@ -50,7 +50,7 @@ export function StatTile({
   hint?: string;
 }) {
   const baseClass = clsx(
-    "card-interactive card-pad group relative overflow-hidden text-left transition-all duration-200 ease-spring",
+    "card-interactive group relative overflow-hidden p-4 text-left transition-all duration-200 ease-spring sm:p-5 lg:p-6",
     emphasis && "border-ink bg-ink text-white shadow-tactile-sm hover:shadow-tactile",
     onClick && "w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2",
     active && emphasis && "ring-2 ring-ink ring-offset-2 shadow-tactile",
@@ -59,15 +59,15 @@ export function StatTile({
 
   const inner = (
     <>
-      <div className="flex items-start justify-between gap-2">
-        <div className={clsx("kicker", emphasis && "text-white/60")}>{label}</div>
+      <div className="flex flex-wrap items-start justify-between gap-1.5 sm:gap-2">
+        <div className={clsx("kicker leading-snug", emphasis && "text-white/60")}>{label}</div>
         {trend !== undefined && (
           <HealthMetricTrend value={trend} unit={trendUnit} badge label={trendLabel} />
         )}
       </div>
-      <div className="mt-2.5 text-3xl font-bold tracking-tight tnum">{value}</div>
+      <div className="mt-2 break-words text-xl font-bold tracking-tight tnum sm:mt-2.5 sm:text-2xl lg:text-3xl">{value}</div>
       {sub && (
-        <div className={clsx("mt-1.5 font-mono text-xs", emphasis ? "text-white/70" : "text-ink-faint")}>
+        <div className={clsx("mt-1 font-mono text-[11px] leading-snug sm:mt-1.5 sm:text-xs", emphasis ? "text-white/70" : "text-ink-faint")}>
           {sub}
         </div>
       )}

@@ -158,11 +158,11 @@ export function OpportunitiesView({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-paper-line text-left font-mono text-[11px] uppercase tracking-wider text-ink-faint">
-                  <th className="px-5 py-2.5 font-semibold">Client / service</th>
-                  <th className="py-2.5 pr-4 font-semibold tnum">Price/mo</th>
-                  <th className="py-2.5 pr-4 font-semibold tnum">EV/mo</th>
-                  <th className="py-2.5 pr-4 font-semibold tnum">EV/hr</th>
-                  <th className="px-5 py-2.5 font-semibold">Status</th>
+                  <th className="px-4 py-2.5 font-semibold sm:px-5">Client / service</th>
+                  <th className="py-2.5 pr-3 font-semibold tnum sm:pr-4">Price/mo</th>
+                  <th className="py-2.5 pr-3 font-semibold tnum sm:pr-4">EV/mo</th>
+                  <th className="py-2.5 pr-3 font-semibold tnum sm:pr-4">EV/hr</th>
+                  <th className="px-4 py-2.5 font-semibold sm:px-5">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-paper-line">
@@ -295,7 +295,7 @@ export function OpportunitiesView({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-1">
+              <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
                 <button
                   type="button"
                   disabled={savingKey === `${selectedOpp.clientId}:${selectedOpp.service}`}

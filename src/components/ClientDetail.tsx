@@ -138,10 +138,10 @@ export function ClientDetail({ client }: { client: Client }) {
 
       {/* Header */}
       <div className="mb-7 flex flex-col gap-4 border-b border-paper-line pb-6 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3.5">
-          <div className={clsx("accent mt-1 h-12", `accent-${health.band}`)} />
-          <div>
-            <h1 className="text-3xl font-extrabold tracking-[-0.035em]">{client.name}</h1>
+        <div className="flex min-w-0 items-start gap-3.5">
+          <div className={clsx("accent mt-1 h-12 shrink-0", `accent-${health.band}`)} />
+          <div className="min-w-0">
+            <h1 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">{client.name}</h1>
             <p className="mt-1 font-mono text-xs text-ink-faint">
               {client.industry} · {client.accountManager} · <span className="font-semibold text-ink">{money(client.retainer)}/mo</span>
             </p>
@@ -154,17 +154,17 @@ export function ClientDetail({ client }: { client: Client }) {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="flex flex-col items-end gap-1">
+        <div className="flex w-full items-center justify-between gap-4 border-t border-paper-line/70 pt-3 sm:w-auto sm:justify-end sm:border-t-0 sm:pt-0">
+          <div className="flex flex-col items-start gap-1 sm:items-end">
             <Sparkline points={client.history.slice(-12).map((p) => p.clicks)} width={110} height={34} />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <HealthMetricTrend value={clicksTrendPct} badge label="MoM" />
               <HealthMetricTrend value={targetGapPct} label="vs target" />
             </div>
           </div>
-          <div className="text-right">
+          <div className="shrink-0 text-right">
             <HealthChip band={health.band} />
-            <div className="tnum mt-1.5 text-3xl font-bold tracking-tight">{health.score}</div>
+            <div className="tnum mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl">{health.score}</div>
           </div>
         </div>
       </div>

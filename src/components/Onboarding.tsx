@@ -271,7 +271,7 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
                   type="button"
                   onClick={() => goToStep(i)}
                   className={clsx(
-                    "relative z-10 flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-300 ease-spring",
+                    "relative z-10 flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all duration-300 ease-spring sm:gap-2 sm:px-3.5 sm:py-2 sm:text-xs",
                     state === "active" && "text-white",
                     state === "done" &&
                       "border border-ink bg-ink text-white hover:-translate-y-0.5 hover:shadow-tactile-xs",
@@ -635,25 +635,25 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
       )}
 
       {/* Sticky Action Footer & Live Summary Pill */}
-      <div className="sticky bottom-4 z-30 mt-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[1.5px] border-ink bg-white px-4 py-3 shadow-tactile">
-          <div className="flex flex-wrap items-center gap-3">
+      <div className="sticky bottom-3 z-30 mt-8 pb-[env(safe-area-inset-bottom)] sm:bottom-4">
+        <div className="flex flex-col items-stretch justify-between gap-2.5 rounded-2xl border-[1.5px] border-ink bg-white px-3.5 py-3 shadow-tactile sm:flex-row sm:items-center sm:gap-3 sm:px-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {step > 0 && (
               <Magnetic strength={0.18} maxOffset={4}>
-                <button type="button" onClick={back} className="btn-ghost px-3.5 py-2 text-xs">
+                <button type="button" onClick={back} className="btn-ghost px-3 py-2 text-xs sm:px-3.5">
                   <ArrowLeft size={14} /> Back
                 </button>
               </Magnetic>
             )}
-            <div className="inline-flex items-center gap-2 rounded-xl border border-paper-border bg-paper-soft px-3 py-1.5 font-mono text-xs text-ink">
-              <span className="relative flex h-2 w-2">
+            <div className="inline-flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-paper-border bg-paper-soft px-3 py-1.5 font-mono text-xs text-ink sm:flex-initial">
+              <span className="relative flex h-2 w-2 shrink-0">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-ink opacity-40" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-ink" />
               </span>
               <span className="font-semibold">Draft:</span>
-              <span className="max-w-[140px] truncate font-bold">{name.trim() || "New client"}</span>
+              <span className="max-w-[120px] truncate font-bold sm:max-w-[140px]">{name.trim() || "New client"}</span>
               <span className="text-ink-faint">•</span>
-              <span className="tnum">₹{retainer.toLocaleString("en-IN")}/mo</span>
+              <span className="tnum shrink-0">₹{retainer.toLocaleString("en-IN")}/mo</span>
               <span className="hidden text-ink-faint sm:inline">•</span>
               <span className="hidden tnum sm:inline">{plannedHours} hrs</span>
             </div>
@@ -661,12 +661,12 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
 
           <Magnetic strength={0.2} maxOffset={5}>
             {step < STEPS.length - 1 ? (
-              <button type="button" onClick={next} className="group btn-primary">
+              <button type="button" onClick={next} className="group btn-primary w-full justify-center sm:w-auto">
                 <span>Continue to {STEPS[step].cta}</span>
                 <ArrowRight size={16} className="arrow-bounce" />
               </button>
             ) : (
-              <button type="button" onClick={submit} disabled={busy} className="group btn-primary disabled:opacity-50">
+              <button type="button" onClick={submit} disabled={busy} className="group btn-primary w-full justify-center disabled:opacity-50 sm:w-auto">
                 <span>{busy ? "Creating…" : "Create client"}</span>
                 <ArrowRight size={16} className="arrow-bounce" />
               </button>

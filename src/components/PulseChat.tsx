@@ -150,14 +150,14 @@ export function PulseChat({
 
         <div className="card card-pad">
           <div className="kicker">Quick Questions</div>
-          <div className="mt-2.5 flex flex-col gap-1.5">
+          <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1.5 lg:overflow-visible lg:pb-0">
             {STARTER_PROMPTS.map((p) => (
               <button
                 key={p}
                 type="button"
                 disabled={busy}
                 onClick={() => askPulse(p)}
-                className="rounded-xl border border-paper-border bg-paper-soft px-3 py-2 text-left text-xs font-medium text-ink transition-all hover:border-ink hover:bg-white disabled:opacity-50"
+                className="shrink-0 whitespace-nowrap rounded-xl border border-paper-border bg-paper-soft px-3 py-2 text-left text-xs font-medium text-ink transition-all hover:border-ink hover:bg-white disabled:opacity-50 lg:shrink lg:whitespace-normal"
               >
                 {p}
               </button>
@@ -167,21 +167,21 @@ export function PulseChat({
       </div>
 
       {/* Main chat surface */}
-      <div className="card flex h-[680px] flex-col overflow-hidden">
+      <div className="card flex h-[calc(100dvh-230px)] min-h-[460px] max-h-[680px] flex-col overflow-hidden lg:h-[680px]">
         {/* Header bar */}
-        <div className="flex items-center justify-between border-b border-paper-line px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-ink text-white shadow-tactile-xs">
+        <div className="flex items-center justify-between gap-2 border-b border-paper-line px-4 py-3 sm:px-5 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-ink text-white shadow-tactile-xs">
               <PulseWaveform size={15} />
             </span>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span className="text-sm font-bold tracking-tight text-ink">Pulse</span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#16A34A]">
                   ● Live Workspace
                 </span>
               </div>
-              <div className="font-mono text-[10px] text-ink-faint">
+              <div className="truncate font-mono text-[10px] text-ink-faint">
                 Health · Scope · Implementation · Reports · Upsell · Workload · Forecast
               </div>
             </div>
@@ -192,7 +192,7 @@ export function PulseChat({
             onClick={() =>
               setMessages((prev) => prev.slice(0, 1))
             }
-            className="btn-ghost px-2.5 py-1.5 text-xs"
+            className="btn-ghost shrink-0 px-2.5 py-1.5 text-xs"
             title="Reset conversation"
           >
             <RotateCcw size={13} /> Clear
@@ -200,7 +200,7 @@ export function PulseChat({
         </div>
 
         {/* Messages scroll area */}
-        <div className="flex-1 space-y-4 overflow-y-auto bg-paper-soft/40 p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto bg-paper-soft/40 p-3.5 sm:p-5">
           {messages.map((m) => (
             <div
               key={m.id}
@@ -290,20 +290,20 @@ export function PulseChat({
             e.preventDefault();
             askPulse(input);
           }}
-          className="flex items-center gap-2 border-t border-paper-line bg-white p-3.5"
+          className="flex items-center gap-2 border-t border-paper-line bg-white p-3 sm:p-3.5"
         >
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Pulse anything — client health, scope, 2-week impact, upsell, ₹ margin, SEO/GEO/Reddit forecasts..."
-            className="inp flex-1 py-2.5 text-sm"
+            placeholder="Ask Pulse about health, scope, upsell, ₹ margin..."
+            className="inp min-w-0 flex-1 py-2.5 text-sm"
           />
           <button
             type="submit"
             disabled={busy || !input.trim()}
-            className="btn-primary px-4 py-2.5 text-xs disabled:opacity-40"
+            className="btn-primary shrink-0 px-3.5 py-2.5 text-xs disabled:opacity-40 sm:px-4"
           >
-            <Send size={14} /> Ask Pulse
+            <Send size={14} /> <span className="hidden sm:inline">Ask Pulse</span><span className="sm:hidden">Ask</span>
           </button>
         </form>
       </div>

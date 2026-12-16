@@ -93,8 +93,8 @@ export function PortfolioTable({
 
   return (
     <div className="card overflow-hidden">
-      <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <div ref={containerRef} className="relative inline-flex flex-wrap items-center gap-1 rounded-xl border border-paper-border bg-paper-soft p-1">
+      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div ref={containerRef} className="relative inline-flex w-full max-w-full flex-wrap items-center gap-1 rounded-xl border border-paper-border bg-paper-soft p-1 sm:w-auto">
           {rect.ready && (
             <div
               aria-hidden
@@ -158,7 +158,7 @@ export function PortfolioTable({
               </button>
             </div>
           )}
-          <div className="relative sm:w-64">
+          <div className="relative w-full sm:w-64">
             <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-ink-faint" />
             <input
               value={q}
@@ -185,17 +185,18 @@ export function PortfolioTable({
           <li key={r.id}>
             <Link
               href={`/clients/${r.id}`}
-              className="group flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-paper-soft lg:grid lg:grid-cols-[1.45fr_0.85fr_1.35fr_1.15fr_0.35fr] lg:items-center"
+              className="group grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-paper-soft sm:px-5 lg:grid-cols-[1.45fr_0.85fr_1.35fr_1.15fr_0.35fr] lg:items-center lg:gap-4"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div className={clsx("accent", `accent-${r.band}`)} />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-bold tracking-tight text-ink">{r.name}</div>
                   <div className="truncate text-xs text-ink-faint">{r.industry} · {r.accountManager}</div>
                 </div>
+                <ArrowUpRight size={15} className="shrink-0 text-ink-faint lg:hidden" />
               </div>
 
-              <div className="flex flex-col items-start gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-col lg:items-start lg:gap-1">
                 <div className="flex items-center gap-2">
                   <HealthChip band={r.band} />
                   <span className="tnum text-xs font-semibold text-ink-muted">{r.score}</span>
@@ -204,12 +205,12 @@ export function PortfolioTable({
               </div>
 
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold text-ink">{r.actionLabel}</div>
-                <div className="truncate text-xs text-ink-faint">{r.reason}</div>
+                <div className="line-clamp-2 text-sm font-semibold text-ink lg:truncate">{r.actionLabel}</div>
+                <div className="line-clamp-2 text-xs text-ink-faint lg:truncate">{r.reason}</div>
               </div>
 
-              <div className="flex items-center justify-end gap-3">
-                <div className="hidden items-center gap-2 sm:flex">
+              <div className="flex w-full items-center justify-between gap-3 border-t border-paper-line/70 pt-2.5 lg:w-auto lg:justify-end lg:border-t-0 lg:pt-0">
+                <div className="flex items-center gap-2">
                   <Sparkline points={r.spark} width={62} height={22} />
                   <HealthMetricTrend value={r.clicksTrendPct} badge />
                 </div>
@@ -238,24 +239,24 @@ export function PortfolioTable({
 
       {/* Summary row */}
       {summary && (
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-paper-line bg-paper-soft px-5 py-3 lg:grid lg:grid-cols-[1.45fr_0.85fr_1.35fr_1.15fr_0.35fr]">
+        <div className="grid grid-cols-2 items-center gap-3 border-t border-paper-line bg-paper-soft px-4 py-3 sm:px-5 lg:grid-cols-[1.45fr_0.85fr_1.35fr_1.15fr_0.35fr]">
           <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
             Summary · {filtered.length} {filtered.length === 1 ? "client" : "clients"}
           </div>
-          <div className="flex items-center gap-2 font-mono text-xs text-ink-muted">
+          <div className="flex items-center justify-end gap-2 font-mono text-xs text-ink-muted lg:justify-start">
             <span>Avg health</span>
             <span className="tnum font-bold text-ink">{summary.avgScore}</span>
           </div>
           <div className="hidden font-mono text-[11px] text-ink-faint lg:block">
             Portfolio averages
           </div>
-          <div className="flex items-center justify-end gap-3">
+          <div className="col-span-2 flex items-center justify-between gap-3 border-t border-paper-line/60 pt-2 lg:col-span-1 lg:justify-end lg:border-t-0 lg:pt-0">
             <HealthMetricTrend value={summary.avgClicksTrend} badge label="avg MoM" />
             <div className="min-w-[58px] text-right font-mono text-xs font-semibold text-ink tnum">
               {summary.avgUsedPct}%
             </div>
           </div>
-          <div />
+          <div className="hidden lg:block" />
         </div>
       )}
     </div>

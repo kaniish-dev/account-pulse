@@ -891,7 +891,7 @@ export function ReportsHub() {
             <>
               {/* KPI Table */}
               <div className="card overflow-hidden">
-                <div className="flex items-center justify-between px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5 sm:py-4">
                   <div className="flex items-center gap-2">
                     <BarChart3 size={16} />
                     <h3 className="text-base font-bold tracking-[-0.02em]">
@@ -1067,7 +1067,7 @@ export function ReportsHub() {
 
               {/* Page Breakdown */}
               <div className="card overflow-hidden">
-                <div className="flex items-center justify-between px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5 sm:py-4">
                   <div>
                     <h3 className="text-base font-bold tracking-[-0.02em]">
                       Page Movement Breakdown ({pageRows.length} URLs)
@@ -1422,7 +1422,7 @@ export function ReportsHub() {
 
           {/* MOM Deliverables Table */}
           <div className="card overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="flex items-center gap-2">
                 <Layers size={16} />
                 <h3 className="text-base font-bold tracking-[-0.02em]">
@@ -1803,7 +1803,7 @@ export function ReportsHub() {
           </div>
 
           <div className="card overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
               <span className="text-sm font-bold">Planner Results ({gkpRows.length})</span>
               {gkpRows.length > 0 && (
                 <span className="font-mono text-[11px] text-ink-faint">
