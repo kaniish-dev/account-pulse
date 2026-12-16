@@ -5,10 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
-  HeartPulse,
+  Activity,
   TrendingUp,
-  Target,
-  Scale,
+  Rocket,
+  IndianRupee,
   MessageSquareText,
   LogOut,
   Menu,
@@ -16,22 +16,22 @@ import {
   UserPlus,
   ChevronUp,
   ShieldCheck,
-  Layers,
+  ClipboardList,
   Settings,
   Presentation,
-  ClipboardCheck,
+  Users,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { Magnetic, PulseWaveform, useSlidingIndicator } from "./Tactile";
 
 const NAV = [
   { href: "/onboarding", label: "Add Client", icon: UserPlus },
-  { href: "/", label: "Client Health", icon: HeartPulse },
-  { href: "/operations", label: "Team Ops & Health", icon: ClipboardCheck },
+  { href: "/", label: "Client Health", icon: Activity },
+  { href: "/operations", label: "Team Ops & Health", icon: Users },
   { href: "/reports", label: "Reports & PPTX", icon: Presentation },
-  { href: "/scope", label: "Scope Master", icon: Layers },
-  { href: "/opportunities", label: "Upsell / Cross-Sell", icon: Target },
-  { href: "/workload", label: "Workload / Profitability", icon: Scale },
+  { href: "/scope", label: "Scope Master", icon: ClipboardList },
+  { href: "/opportunities", label: "Upsell / Cross-Sell", icon: Rocket },
+  { href: "/workload", label: "Workload / Profitability", icon: IndianRupee },
   { href: "/forecast", label: "Forecasting", icon: TrendingUp },
   { href: "/pulse", label: "Pulse Assistant", icon: MessageSquareText },
   { href: "/settings", label: "Settings", icon: Settings },

@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import {
+  Activity,
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
-  HeartPulse,
   Lock,
   MailCheck,
   Plus,
@@ -459,7 +459,7 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
           {/* Implementation Items Table & Add Form */}
           <div className="card p-5">
             <div className="flex items-center gap-2">
-              <HeartPulse size={16} />
+              <Activity size={16} />
               <h3 className="text-base font-bold tracking-[-0.02em]">
                 Implementation &amp; Dependency Register ({activeHealthEntry.client.name})
               </h3>
