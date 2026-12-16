@@ -127,7 +127,7 @@ export function ForecastView({
         {/* Channel Selector: SEO | GEO | Reddit */}
         <div
           ref={chSlider.containerRef}
-          className="relative inline-flex gap-1 rounded-2xl border border-paper-border bg-white p-1.5"
+          className="relative inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-paper-border bg-white p-1.5"
         >
           {chSlider.rect.ready && (
             <div

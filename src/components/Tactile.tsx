@@ -115,11 +115,25 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLElement>(activeK
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => measure());
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [measure]);
+    const target = itemRefs.current.get(activeKey);
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => measure()) : null;
+    if (ro && container) ro.observe(container);
+    if (ro && target) ro.observe(target);
+
+    let cancelled = false;
+    if (typeof document !== "undefined" && "fonts" in document) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) measure();
+      });
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [measure, activeKey]);
 
   return { containerRef, setItemRef, rect };
 }

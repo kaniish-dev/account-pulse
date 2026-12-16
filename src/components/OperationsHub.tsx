@@ -289,15 +289,18 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
       {/* Navigation Tabs */}
       <div
         ref={tabSlider.containerRef}
-        className="relative mb-6 inline-flex flex-wrap gap-1 rounded-xl border border-paper-border bg-white p-1"
+        className="relative mb-6 inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-paper-border bg-white p-1"
       >
-        {tabSlider.rect && (
+        {tabSlider.rect.ready && (
           <div
-            className="pointer-events-none absolute top-1 rounded-lg bg-ink transition-all duration-300 ease-spring"
+            aria-hidden
+            className="pointer-events-none absolute left-0 top-0 z-0 rounded-lg bg-ink shadow-tactile-xs"
             style={{
-              left: tabSlider.rect.left,
-              width: tabSlider.rect.width,
-              height: tabSlider.rect.height,
+              width: `${tabSlider.rect.width}px`,
+              height: `${tabSlider.rect.height}px`,
+              transform: `translate3d(${tabSlider.rect.left}px, ${tabSlider.rect.top}px, 0)`,
+              transition:
+                "transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1), width 280ms cubic-bezier(0.34, 1.56, 0.64, 1), height 280ms cubic-bezier(0.34, 1.56, 0.64, 1)",
             }}
           />
         )}
@@ -309,7 +312,11 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
             onClick={() => setTab(t.id)}
             className={clsx(
               "relative z-10 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors",
-              tab === t.id ? "text-white" : "text-ink-soft hover:text-ink"
+              tab === t.id
+                ? tabSlider.rect.ready
+                  ? "text-white"
+                  : "bg-ink text-white"
+                : "text-ink-soft hover:text-ink"
             )}
           >
             {t.label}
