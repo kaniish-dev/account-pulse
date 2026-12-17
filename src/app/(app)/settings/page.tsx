@@ -1,6 +1,8 @@
+import { cookies } from "next/headers";
 import { getClients, getManagers, getOutcomes } from "@/lib/store";
 import { readSettings } from "@/lib/settingsStore";
 import { readScopeStore } from "@/lib/scopeStore";
+import { getGaGscIntegrationSummary, OAUTH_COOKIE_NAME } from "@/lib/googleGaGsc";
 import { dataforseoConfigured } from "@/lib/dataforseo";
 import { serpApiConfigured } from "@/lib/serpapi";
 import { supabaseConfigured } from "@/lib/supabase";
@@ -10,12 +12,14 @@ import { SettingsView, type IntegrationsSummary } from "@/components/SettingsVie
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const [settings, clients, managers, outcomes, scope] = await Promise.all([
+  const oauthCookie = cookies().get(OAUTH_COOKIE_NAME)?.value ?? null;
+  const [settings, clients, managers, outcomes, scope, gaGsc] = await Promise.all([
     readSettings(),
     getClients(),
     getManagers(),
     getOutcomes(),
     readScopeStore(),
+    getGaGscIntegrationSummary(oauthCookie),
   ]);
 
   const firebaseProject = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim() || null;
@@ -56,9 +60,7 @@ export default async function SettingsPage() {
       url: process.env.RADAR37_MCP_URL?.trim() || "https://app.aham37.com/mcp",
     },
     googleOAuth: {
-      configured: Boolean(
-        process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() && process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim()
-      ),
+      configured: gaGsc.oauthClientConfigured,
     },
     llm: {
       configured: Boolean(llmProvider),
@@ -84,6 +86,13 @@ export default async function SettingsPage() {
           geoObservations: scope.geoVisibility.length,
         }}
         managers={managers}
+        clients={clients.map((c) => ({
+          id: c.id,
+          name: c.name,
+          gsc: c.dataSources?.gsc ?? "",
+          ga4: c.dataSources?.ga4 ?? "",
+        }))}
+        initialGaGsc={gaGsc}
       />
     </div>
   );

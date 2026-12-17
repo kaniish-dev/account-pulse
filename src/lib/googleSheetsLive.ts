@@ -46,7 +46,7 @@ export interface GoogleSheetsConfigStore {
 const CONFIG_PATH = dataFilePath("google-sheets-config.json");
 const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 
-let cachedToken: { token: string; expiresAtMs: number; clientEmail: string } | null = null;
+const tokenCacheByScope = new Map<string, { token: string; expiresAtMs: number }>();
 
 export function extractGoogleSheetId(input: string): string {
   const trimmed = input.trim();
@@ -80,7 +80,7 @@ export async function loadServiceAccountCredentials(): Promise<ServiceAccountCre
   }
 }
 
-export async function getGoogleAccessToken(): Promise<{
+export async function getGoogleAccessToken(scope: string = SHEETS_SCOPE): Promise<{
   token: string;
   clientEmail: string;
   projectId: string | null;
@@ -93,9 +93,11 @@ export async function getGoogleAccessToken(): Promise<{
   }
 
   const nowMs = Date.now();
-  if (cachedToken && cachedToken.clientEmail === sa.client_email && cachedToken.expiresAtMs - 60_000 > nowMs) {
+  const cacheKey = `${sa.client_email}::${scope}`;
+  const cached = tokenCacheByScope.get(cacheKey);
+  if (cached && cached.expiresAtMs - 60_000 > nowMs) {
     return {
-      token: cachedToken.token,
+      token: cached.token,
       clientEmail: sa.client_email,
       projectId: sa.project_id ?? null,
     };
@@ -109,7 +111,7 @@ export async function getGoogleAccessToken(): Promise<{
   const tokenUri = sa.token_uri || "https://oauth2.googleapis.com/token";
   const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({
     iss: sa.client_email,
-    scope: SHEETS_SCOPE,
+    scope,
     aud: tokenUri,
     iat,
     exp,
@@ -141,11 +143,10 @@ export async function getGoogleAccessToken(): Promise<{
     );
   }
 
-  cachedToken = {
+  tokenCacheByScope.set(cacheKey, {
     token: data.access_token,
     expiresAtMs: nowMs + (data.expires_in ?? 3600) * 1000,
-    clientEmail: sa.client_email,
-  };
+  });
 
   return {
     token: data.access_token,

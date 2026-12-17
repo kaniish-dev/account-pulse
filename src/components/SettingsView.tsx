@@ -5,8 +5,11 @@ import clsx from "clsx";
 import {
   Activity,
   Check,
+  Copy,
   Database,
+  ExternalLink,
   FolderKanban,
+  Globe,
   Hash,
   KeyRound,
   Mail,
@@ -22,8 +25,23 @@ import {
 import type { AccountManager, Currency } from "@/lib/types";
 import type { ScopeRole } from "@/lib/scopeMaster";
 import type { AddOnConfig, AddOnKey, WorkspaceSettings } from "@/lib/settingsStore";
+import type {
+  ClientGaGscMapping,
+  DiscoveredGa4Property,
+  DiscoveredGscSite,
+} from "@/lib/googleGaGsc";
 import { NumericStepperField } from "./Tactile";
 import { StatTile } from "./ui";
+
+export interface GaGscSummaryState {
+  serviceAccountConfigured: boolean;
+  serviceAccountEmail: string | null;
+  serviceAccountProjectId: string | null;
+  oauthClientConfigured: boolean;
+  oauthSignedIn: boolean;
+  oauthEmail: string | null;
+  mappings: Record<string, ClientGaGscMapping>;
+}
 
 export interface IntegrationsSummary {
   firebase: { configured: boolean; projectId: string | null; measurementId: string | null };
@@ -149,11 +167,15 @@ export function SettingsView({
   integrations,
   counts,
   managers,
+  clients = [],
+  initialGaGsc,
 }: {
   initialSettings: WorkspaceSettings;
   integrations: IntegrationsSummary;
   counts: DataCounts;
   managers: AccountManager[];
+  clients?: { id: string; name: string; gsc: string; ga4: string }[];
+  initialGaGsc?: GaGscSummaryState;
 }) {
   const [settings, setSettings] = useState<WorkspaceSettings>(initialSettings);
   const [saving, setSaving] = useState(false);
@@ -193,6 +215,158 @@ export function SettingsView({
   const [savingDfs, setSavingDfs] = useState(false);
   const [radarToken, setRadarToken] = useState("");
   const [savingRadar, setSavingRadar] = useState(false);
+
+  // GA4 & Search Console live integration state
+  const [gaGsc, setGaGsc] = useState<GaGscSummaryState>(
+    initialGaGsc ?? {
+      serviceAccountConfigured: Boolean(integrations.googleSheets?.configured),
+      serviceAccountEmail: null,
+      serviceAccountProjectId: null,
+      oauthClientConfigured: integrations.googleOAuth.configured,
+      oauthSignedIn: false,
+      oauthEmail: null,
+      mappings: {},
+    }
+  );
+  const [gaGscDiscovering, setGaGscDiscovering] = useState(false);
+  const [discoveredSites, setDiscoveredSites] = useState<DiscoveredGscSite[]>([]);
+  const [discoveredGa4, setDiscoveredGa4] = useState<DiscoveredGa4Property[]>([]);
+  const [gaGscErrors, setGaGscErrors] = useState<string[]>([]);
+  const [gaGscDrafts, setGaGscDrafts] = useState<Record<string, { gscSiteUrl: string; ga4PropertyId: string }>>(() => {
+    const out: Record<string, { gscSiteUrl: string; ga4PropertyId: string }> = {};
+    for (const c of clients) {
+      const m = initialGaGsc?.mappings?.[c.id];
+      out[c.id] = {
+        gscSiteUrl: m?.gscSiteUrl ?? c.gsc ?? "",
+        ga4PropertyId: m?.ga4PropertyId ?? (/^\d+$/.test(c.ga4) ? c.ga4 : ""),
+      };
+    }
+    return out;
+  });
+  const [syncingClientKey, setSyncingClientKey] = useState<string | null>(null);
+  const [oauthIdInput, setOauthIdInput] = useState("");
+  const [oauthSecretInput, setOauthSecretInput] = useState("");
+  const [savingOAuthCreds, setSavingOAuthCreds] = useState(false);
+  const [copiedSaEmail, setCopiedSaEmail] = useState(false);
+
+  async function discoverGaGsc() {
+    setGaGscDiscovering(true);
+    setGaGscErrors([]);
+    setError("");
+    try {
+      const res = await fetch("/api/ga-gsc?discover=1");
+      const j = await res.json();
+      if (j.discovery) {
+        setDiscoveredSites(j.discovery.gscSites ?? []);
+        setDiscoveredGa4(j.discovery.ga4Properties ?? []);
+        setGaGscErrors(j.discovery.errors ?? []);
+      } else if (j.error) {
+        setGaGscErrors([j.error]);
+      }
+    } catch (e) {
+      setGaGscErrors([e instanceof Error ? e.message : "Discovery failed."]);
+    } finally {
+      setGaGscDiscovering(false);
+    }
+  }
+
+  async function saveClientGaGsc(clientId: string) {
+    const draft = gaGscDrafts[clientId] ?? { gscSiteUrl: "", ga4PropertyId: "" };
+    setSyncingClientKey(`save:${clientId}`);
+    setError("");
+    try {
+      const res = await fetch("/api/ga-gsc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_mapping",
+          clientId,
+          gscSiteUrl: draft.gscSiteUrl,
+          ga4PropertyId: draft.ga4PropertyId,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Could not save mapping.");
+      setGaGsc((prev) => ({ ...prev, mappings: j.mappings ?? prev.mappings }));
+      setSavedToast(`Saved GA4/GSC mapping for ${clientId}`);
+      setTimeout(() => setSavedToast(""), 2500);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save GA4/GSC mapping.");
+    } finally {
+      setSyncingClientKey(null);
+    }
+  }
+
+  async function syncClientGaGscNow(clientId: string, cadence: "WOW" | "MOM") {
+    const draft = gaGscDrafts[clientId] ?? { gscSiteUrl: "", ga4PropertyId: "" };
+    setSyncingClientKey(`${cadence}:${clientId}`);
+    setError("");
+    setGaGscErrors([]);
+    try {
+      const res = await fetch("/api/ga-gsc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "sync_client",
+          clientId,
+          cadence,
+          gscSiteUrl: draft.gscSiteUrl,
+          ga4PropertyId: draft.ga4PropertyId,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Sync failed.");
+      setGaGsc((prev) => ({ ...prev, mappings: j.mappings ?? prev.mappings }));
+      if (Array.isArray(j.warnings) && j.warnings.length > 0) setGaGscErrors(j.warnings);
+      setSavedToast(
+        `Synced live ${cadence} from GA4/GSC (${j.report?.kpis?.length ?? 0} KPIs, ${j.report?.queries?.length ?? 0} queries)`
+      );
+      setTimeout(() => setSavedToast(""), 4000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "GA4/GSC sync failed.");
+    } finally {
+      setSyncingClientKey(null);
+    }
+  }
+
+  async function saveOAuthCreds() {
+    if (!oauthIdInput.trim() || !oauthSecretInput.trim()) return;
+    setSavingOAuthCreds(true);
+    setError("");
+    try {
+      const res = await fetch("/api/ga-gsc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_oauth_creds",
+          oauthClientId: oauthIdInput.trim(),
+          oauthClientSecret: oauthSecretInput.trim(),
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Failed to save OAuth client.");
+      setGaGsc((prev) => ({ ...prev, oauthClientConfigured: true }));
+      setOauthIdInput("");
+      setOauthSecretInput("");
+      setSavedToast("Google OAuth client saved — click Connect Google Account below.");
+      setTimeout(() => setSavedToast(""), 3000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save OAuth credentials.");
+    } finally {
+      setSavingOAuthCreds(false);
+    }
+  }
+
+  async function disconnectGoogleOAuth() {
+    await fetch("/api/ga-gsc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "disconnect_oauth" }),
+    });
+    setGaGsc((prev) => ({ ...prev, oauthSignedIn: false, oauthEmail: null }));
+    setSavedToast("Google OAuth disconnected.");
+    setTimeout(() => setSavedToast(""), 2500);
+  }
 
   async function saveRadar37Token() {
     if (!radarToken.trim()) return;
@@ -249,6 +423,18 @@ export function SettingsView({
   }
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get("ga_gsc") === "connected") {
+        setSavedToast("Google Account connected via OAuth — discovering accessible sites & GA4 properties…");
+        discoverGaGsc();
+        window.history.replaceState({}, "", "/settings");
+      } else if (qs.get("ga_gsc_error")) {
+        setError(`Google OAuth error: ${qs.get("ga_gsc_error")}`);
+        window.history.replaceState({}, "", "/settings");
+      }
+    }
+
     fetch("/api/blueprint")
       .then((r) => r.json())
       .then((j) => {
@@ -660,15 +846,17 @@ export function SettingsView({
             </div>
           </div>
 
-          {/* Google OAuth */}
+          {/* Google GA4 / Search Console */}
           <IntegrationCard
-            icon={<Sparkles size={16} />}
-            name="Google GA4 / Search Console OAuth"
-            configured={integrations.googleOAuth.configured}
+            icon={<Globe size={16} />}
+            name="Google GA4 / Search Console"
+            configured={gaGsc.serviceAccountConfigured || gaGsc.oauthSignedIn}
             detail={
-              integrations.googleOAuth.configured
-                ? "OAuth client configured"
-                : "Optional — property IDs are recorded; sheet uploads supply clicks"
+              gaGsc.oauthSignedIn
+                ? `OAuth signed in (${gaGsc.oauthEmail || "Google"})`
+                : gaGsc.serviceAccountConfigured
+                  ? `Service Account ready (${gaGsc.serviceAccountEmail ?? "configured"})`
+                  : "Connect via Service Account or Google OAuth below"
             }
           />
 
@@ -684,6 +872,295 @@ export function SettingsView({
             }
           />
         </div>
+      </div>
+
+      {/* 03B // Live Google Analytics 4 & Google Search Console Connector */}
+      <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-paper-line pb-4">
+          <div className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-soft text-ink">
+              <Globe size={16} />
+            </span>
+            <div>
+              <div className="kicker">03B // Live Analytics &amp; Search</div>
+              <h3 className="mt-0.5 text-lg font-bold tracking-[-0.03em]">
+                Google Analytics 4 &amp; Search Console Connector
+              </h3>
+              <p className="mt-1 text-xs text-ink-faint">
+                Connect read-only via your existing Google Service Account (no OAuth popup needed) or sign in with Google OAuth to sync live GSC clicks, queries, pages, and GA4 organic sessions directly into Reports &amp; PPTX.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={discoverGaGsc}
+              disabled={gaGscDiscovering || (!gaGsc.serviceAccountConfigured && !gaGsc.oauthSignedIn)}
+              className="btn-ghost px-3.5 py-2 text-xs disabled:opacity-40"
+            >
+              <RefreshCw size={13} className={clsx(gaGscDiscovering && "animate-spin")} />
+              {gaGscDiscovering ? "Checking access…" : "Discover Sites & GA4 Properties"}
+            </button>
+            {gaGsc.oauthSignedIn ? (
+              <button
+                type="button"
+                onClick={disconnectGoogleOAuth}
+                className="btn-ghost px-3.5 py-2 text-xs text-[#DC2626]"
+              >
+                Disconnect OAuth ({gaGsc.oauthEmail ?? "Google"})
+              </button>
+            ) : (
+              gaGsc.oauthClientConfigured && (
+                <a
+                  href="/api/google-auth/authorize"
+                  className="btn-primary px-3.5 py-2 text-xs"
+                >
+                  Connect Google Account (OAuth) <ExternalLink size={12} />
+                </a>
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Two Connection Paths */}
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {/* Path A: Existing Service Account */}
+          <div className="rounded-xl border border-paper-border bg-paper-soft/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-ink">
+                Method 1 · Service Account (Fastest)
+              </span>
+              <span
+                className={clsx(
+                  "rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold",
+                  gaGsc.serviceAccountConfigured
+                    ? "bg-[#DCFCE7] text-[#16A34A]"
+                    : "bg-gray-100 text-[#6B7280]"
+                )}
+              >
+                {gaGsc.serviceAccountConfigured ? "Key Ready" : "Missing Key"}
+              </span>
+            </div>
+            {gaGsc.serviceAccountEmail && (
+              <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-paper-border bg-white px-3 py-2">
+                <span className="truncate font-mono text-[11px] text-ink">
+                  {gaGsc.serviceAccountEmail}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(gaGsc.serviceAccountEmail || "");
+                    setCopiedSaEmail(true);
+                    setTimeout(() => setCopiedSaEmail(false), 1800);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-paper-border px-2 py-0.5 font-mono text-[10px] font-semibold hover:border-ink"
+                >
+                  {copiedSaEmail ? <Check size={11} /> : <Copy size={11} />}
+                  {copiedSaEmail ? "Copied" : "Copy"}
+                </button>
+              </div>
+            )}
+            <ol className="mt-2.5 space-y-1 text-xs leading-relaxed text-ink-soft">
+              <li>1. Enable <strong>Google Search Console API</strong>, <strong>Google Analytics Data API</strong>, and <strong>Google Analytics Admin API</strong> in GCP project <code className="font-mono text-[11px]">{gaGsc.serviceAccountProjectId ?? "gifted-proxy-517911-t3"}</code>.</li>
+              <li>2. Add the email above as <strong>Restricted/Full user</strong> in GSC &amp; <strong>Viewer</strong> in GA4 Property Access Management.</li>
+            </ol>
+          </div>
+
+          {/* Path B: Google OAuth Client */}
+          <div className="rounded-xl border border-paper-border bg-paper-soft/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-ink">
+                Method 2 · Google OAuth 2.0
+              </span>
+              <span
+                className={clsx(
+                  "rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold",
+                  gaGsc.oauthSignedIn
+                    ? "bg-[#DCFCE7] text-[#16A34A]"
+                    : gaGsc.oauthClientConfigured
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-gray-100 text-[#6B7280]"
+                )}
+              >
+                {gaGsc.oauthSignedIn
+                  ? "Connected"
+                  : gaGsc.oauthClientConfigured
+                    ? "Ready to Sign In"
+                    : "Not Set"}
+              </span>
+            </div>
+            <p className="mt-2 text-xs text-ink-faint">
+              Add Redirect URI <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-ink">/api/google-auth/callback</code> in Google Cloud OAuth Client, or paste Client ID &amp; Secret below:
+            </p>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+              <input
+                value={oauthIdInput}
+                onChange={(e) => setOauthIdInput(e.target.value)}
+                placeholder="Google OAuth Client ID"
+                className="inp py-1.5 font-mono text-[11px]"
+              />
+              <input
+                type="password"
+                value={oauthSecretInput}
+                onChange={(e) => setOauthSecretInput(e.target.value)}
+                placeholder="Google OAuth Client Secret"
+                className="inp py-1.5 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                disabled={savingOAuthCreds || !oauthIdInput.trim() || !oauthSecretInput.trim()}
+                onClick={saveOAuthCreds}
+                className="btn-primary px-3 py-1.5 text-[11px] disabled:opacity-40"
+              >
+                {savingOAuthCreds ? "Saving…" : "Save OAuth"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Discovery Results & Warnings */}
+        {(discoveredSites.length > 0 || discoveredGa4.length > 0 || gaGscErrors.length > 0) && (
+          <div className="mt-4 space-y-2 rounded-xl border border-paper-border bg-paper-soft p-3.5 text-xs">
+            {discoveredSites.length > 0 && (
+              <div>
+                <span className="font-mono text-[10px] font-bold uppercase text-ink">
+                  Accessible GSC Sites ({discoveredSites.length}):{" "}
+                </span>
+                <span className="font-mono text-[11px] text-ink-soft">
+                  {discoveredSites.map((s) => s.siteUrl).join(" · ")}
+                </span>
+              </div>
+            )}
+            {discoveredGa4.length > 0 && (
+              <div>
+                <span className="font-mono text-[10px] font-bold uppercase text-ink">
+                  Accessible GA4 Properties ({discoveredGa4.length}):{" "}
+                </span>
+                <span className="font-mono text-[11px] text-ink-soft">
+                  {discoveredGa4.map((p) => `${p.displayName} (${p.propertyId})`).join(" · ")}
+                </span>
+              </div>
+            )}
+            {gaGscErrors.map((errText, idx) => (
+              <div key={idx} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 font-mono text-[11px] text-amber-900">
+                {errText}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Per-Client GA4 / GSC Property Mapping & Live Sync Table */}
+        {clients.length > 0 && (
+          <div className="mt-5 overflow-x-auto rounded-xl border border-paper-border">
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-paper-line bg-paper-soft font-mono text-[10px] uppercase tracking-wider text-ink-faint">
+                  <th className="px-4 py-2.5">Client</th>
+                  <th className="px-3 py-2.5">GSC Site URL (https:// or sc-domain:)</th>
+                  <th className="px-3 py-2.5">GA4 Numeric Property ID</th>
+                  <th className="px-3 py-2.5">Last Sync</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-paper-line">
+                {clients.map((c) => {
+                  const draft = gaGscDrafts[c.id] ?? { gscSiteUrl: c.gsc ?? "", ga4PropertyId: "" };
+                  const mapped = gaGsc.mappings[c.id];
+                  return (
+                    <tr key={c.id} className="hover:bg-paper-soft/40">
+                      <td className="px-4 py-3 font-semibold text-ink">{c.name}</td>
+                      <td className="px-3 py-2.5">
+                        <input
+                          list={`gsc-sites-${c.id}`}
+                          value={draft.gscSiteUrl}
+                          onChange={(e) =>
+                            setGaGscDrafts((prev) => ({
+                              ...prev,
+                              [c.id]: { ...draft, gscSiteUrl: e.target.value },
+                            }))
+                          }
+                          placeholder="https://example.com/ or sc-domain:example.com"
+                          className="inp py-1.5 font-mono text-[11px]"
+                        />
+                        {discoveredSites.length > 0 && (
+                          <datalist id={`gsc-sites-${c.id}`}>
+                            {discoveredSites.map((s) => (
+                              <option key={s.siteUrl} value={s.siteUrl} />
+                            ))}
+                          </datalist>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <input
+                          list={`ga4-props-${c.id}`}
+                          value={draft.ga4PropertyId}
+                          onChange={(e) =>
+                            setGaGscDrafts((prev) => ({
+                              ...prev,
+                              [c.id]: { ...draft, ga4PropertyId: e.target.value },
+                            }))
+                          }
+                          placeholder="e.g. 345678901"
+                          className="inp py-1.5 font-mono text-[11px]"
+                        />
+                        {discoveredGa4.length > 0 && (
+                          <datalist id={`ga4-props-${c.id}`}>
+                            {discoveredGa4.map((p) => (
+                              <option key={p.propertyId} value={p.propertyId}>
+                                {p.displayName} ({p.accountName})
+                              </option>
+                            ))}
+                          </datalist>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[10px] text-ink-faint">
+                        {mapped?.lastSyncedAt ? (
+                          <div>
+                            <div className="font-semibold text-[#16A34A]">{mapped.lastSyncedAt.slice(0, 10)}</div>
+                            <div className="max-w-[170px] truncate" title={mapped.lastSyncSummary}>
+                              {mapped.lastSyncSummary}
+                            </div>
+                          </div>
+                        ) : (
+                          "Not synced yet"
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => saveClientGaGsc(c.id)}
+                            disabled={syncingClientKey === `save:${c.id}`}
+                            className="btn-ghost px-2.5 py-1 text-[11px]"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => syncClientGaGscNow(c.id, "WOW")}
+                            disabled={Boolean(syncingClientKey)}
+                            className="btn-primary px-2.5 py-1 text-[11px] disabled:opacity-40"
+                          >
+                            {syncingClientKey === `WOW:${c.id}` ? "Syncing…" : "Sync WOW"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => syncClientGaGscNow(c.id, "MOM")}
+                            disabled={Boolean(syncingClientKey)}
+                            className="btn-ghost px-2.5 py-1 text-[11px] disabled:opacity-40"
+                          >
+                            {syncingClientKey === `MOM:${c.id}` ? "Syncing…" : "Sync MOM"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Add-ons: Teams, Outlook, Gmail, Slack, Basecamp */}
