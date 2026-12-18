@@ -913,7 +913,7 @@ export function SettingsView({
                   setAiProvider(p);
                   setAiModel(
                     p === "gemini"
-                      ? "gemini-2.5-flash"
+                      ? "gemini-3.5-flash-lite"
                       : p === "anthropic"
                         ? "claude-3-5-haiku-latest"
                         : "gpt-4o-mini"

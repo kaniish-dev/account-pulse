@@ -2,7 +2,7 @@
  * Unified AI Engine — Multi-Provider LLM Layer + Token Cost & Budget Guardrails
  *
  * Supports:
- * 1. Google Gemini (gemini-2.5-flash)
+ * 1. Google Gemini (gemini-3.5-flash-lite)
  * 2. Anthropic Claude (claude-3-5-haiku-latest)
  * 3. OpenAI (gpt-4o-mini)
  * 4. Automatic deterministic zero-token fallback when no key is set or monthly cap is hit.
@@ -52,7 +52,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const responseCache = new Map<string, { value: LlmCallResult; expiresAt: number }>();
 
 const DEFAULT_MODELS: Record<AiProvider, string> = {
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-3.5-flash-lite",
   anthropic: "claude-3-5-haiku-latest",
   openai: "gpt-4o-mini",
 };
@@ -243,11 +243,11 @@ async function invokeProvider(params: {
           temperature: 0.2,
         },
       }),
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(18_000),
     });
 
     const data = (await res.json().catch(() => null)) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
       error?: { message?: string };
     } | null;
@@ -255,7 +255,8 @@ async function invokeProvider(params: {
     if (!res.ok) {
       throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
     }
-    const text = (data?.candidates?.[0]?.content?.parts ?? [])
+    const parts = data?.candidates?.[0]?.content?.parts ?? [];
+    const text = (parts.some((p) => !p.thought && p.text) ? parts.filter((p) => !p.thought) : parts)
       .map((p) => p.text || "")
       .join("")
       .trim();
