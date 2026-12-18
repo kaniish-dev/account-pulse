@@ -23,7 +23,8 @@ export const OAUTH_FULL_SCOPES = [
   "email",
   "https://www.googleapis.com/auth/webmasters.readonly",
   "https://www.googleapis.com/auth/analytics.readonly",
-  "https://www.googleapis.com/auth/spreadsheets.readonly",
+  "https://www.googleapis.com/auth/spreadsheets",
+  "https://www.googleapis.com/auth/drive",
 ].join(" ");
 
 export const OAUTH_COOKIE_NAME = "ap_google_oauth";
@@ -158,7 +159,8 @@ async function refreshOAuthAccessToken(
 
 export async function resolveGoogleApiToken(
   cookieRaw?: string | null,
-  preferredMode?: "oauth" | "service_account"
+  preferredMode?: "oauth" | "service_account",
+  serviceAccountScope: string = GA_GSC_SCOPES
 ): Promise<{
   token: string;
   authMode: "oauth" | "service_account";
@@ -181,7 +183,7 @@ export async function resolveGoogleApiToken(
     }
   }
 
-  const sa = await getGoogleAccessToken(GA_GSC_SCOPES);
+  const sa = await getGoogleAccessToken(serviceAccountScope);
   return {
     token: sa.token,
     authMode: "service_account",
@@ -296,7 +298,7 @@ async function queryGscWindow(
   siteUrl: string,
   startDate: string,
   endDate: string,
-  dimensions?: ("query" | "page")[],
+  dimensions?: ("query" | "page" | "date")[],
   rowLimit = 25
 ) {
   const url = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(
@@ -415,6 +417,47 @@ async function queryGa4Metrics(
     currConversions,
     prevConversions,
   };
+}
+
+export interface GscDailyPoint {
+  date: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+/**
+ * Fetch daily GSC clicks, impressions, CTR, and average position over any window
+ * (supports up to ~16 months of Search Console history, including pre-onboarding).
+ */
+export async function fetchGscDailyTimeline(params: {
+  siteUrl: string;
+  startDate: string;
+  endDate: string;
+  cookieRaw?: string | null;
+}): Promise<{ points: GscDailyPoint[]; authMode: string; identity: string }> {
+  const { token, authMode, identity } = await resolveGoogleApiToken(params.cookieRaw);
+  const res = await queryGscWindow(
+    token,
+    params.siteUrl,
+    params.startDate,
+    params.endDate,
+    ["date"],
+    500
+  );
+  const points = (res.rows ?? [])
+    .map((r) => ({
+      date: r.keys?.[0] ?? "",
+      clicks: Math.round(r.clicks ?? 0),
+      impressions: Math.round(r.impressions ?? 0),
+      ctr: Number(((r.ctr ?? 0) * 100).toFixed(2)),
+      position: Number((r.position ?? 0).toFixed(1)),
+    }))
+    .filter((p) => Boolean(p.date))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  return { points, authMode, identity };
 }
 
 export async function syncClientGaAndGsc(params: {

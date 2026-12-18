@@ -1,19 +1,25 @@
 /**
- * Blueprint v1.1 SEO Keyword Projection, CTR Methodology, & DA/DR Forecasting
- * Sections 7, 8, and 9
+ * Blueprint v1.1 SEO Keyword Projection, Exact Excel Target Formula,
+ * CTR Methodology, Intent/Outlier Normalization & Independent DA/DR Forecasting
  */
 
 export type TargetRankLabel =
   | "Maintain Top 3"
   | "Top 3"
   | "Top 5"
+  | "Maintain Top 5"
   | "Top 10"
+  | "Maintain Top 10"
   | "Top 15"
   | "Top 20"
+  | "Maintain Top 20"
   | "Top 30"
+  | "Maintain Top 30"
   | "Top 50"
+  | "Maintain Top 50"
   | "Top 70"
   | "Top 100"
+  | "Maintain Top 100"
   | "N/A";
 
 export type RankingBucket =
@@ -21,9 +27,7 @@ export type RankingBucket =
   | "4-5"
   | "6-10"
   | "11-20"
-  | "21-50"
-  | "51-100"
-  | "Not ranking";
+  | "Not in Top 20";
 
 export type KeywordIntent =
   | "Branded"
@@ -42,45 +46,170 @@ export type ProjectionPeriodUnit = "Monthly" | "Quarterly";
 export interface KeywordTargetRule {
   minVolume: number;
   maxVolume: number | null; // null = infinity
-  minRank: number | null; // null => "Not ranking" / null / >100
+  minRank: number | null; // null => "N/A" / "NA" / "Not in Top 100" / >100
   maxRank: number | null;
   targetLabel: TargetRankLabel;
   targetRankMidpoint: number | null;
 }
 
+function makeBracketRules(
+  minVolume: number,
+  maxVolume: number | null,
+  labels: {
+    r1_3: TargetRankLabel;
+    r4_5: TargetRankLabel;
+    r6_10: TargetRankLabel;
+    r11_20: TargetRankLabel;
+    r21_30: TargetRankLabel;
+    r31_50: TargetRankLabel;
+    r51_100: TargetRankLabel;
+    unranked: TargetRankLabel;
+  }
+): KeywordTargetRule[] {
+  const midpoint = (label: TargetRankLabel): number | null => {
+    switch (label) {
+      case "Maintain Top 3":
+        return 2;
+      case "Top 3":
+        return 2.5;
+      case "Top 5":
+      case "Maintain Top 5":
+        return 4.5;
+      case "Top 10":
+      case "Maintain Top 10":
+        return 8;
+      case "Top 15":
+        return 13;
+      case "Top 20":
+      case "Maintain Top 20":
+        return 16;
+      case "Top 30":
+      case "Maintain Top 30":
+        return 25;
+      case "Top 50":
+      case "Maintain Top 50":
+        return 40;
+      case "Top 70":
+        return 60;
+      case "Top 100":
+      case "Maintain Top 100":
+        return 80;
+      case "N/A":
+        return null;
+    }
+  };
+
+  return [
+    { minVolume, maxVolume, minRank: 1, maxRank: 3, targetLabel: labels.r1_3, targetRankMidpoint: midpoint(labels.r1_3) },
+    { minVolume, maxVolume, minRank: 4, maxRank: 5, targetLabel: labels.r4_5, targetRankMidpoint: midpoint(labels.r4_5) },
+    { minVolume, maxVolume, minRank: 6, maxRank: 10, targetLabel: labels.r6_10, targetRankMidpoint: midpoint(labels.r6_10) },
+    { minVolume, maxVolume, minRank: 11, maxRank: 20, targetLabel: labels.r11_20, targetRankMidpoint: midpoint(labels.r11_20) },
+    { minVolume, maxVolume, minRank: 21, maxRank: 30, targetLabel: labels.r21_30, targetRankMidpoint: midpoint(labels.r21_30) },
+    { minVolume, maxVolume, minRank: 31, maxRank: 50, targetLabel: labels.r31_50, targetRankMidpoint: midpoint(labels.r31_50) },
+    { minVolume, maxVolume, minRank: 51, maxRank: 100, targetLabel: labels.r51_100, targetRankMidpoint: midpoint(labels.r51_100) },
+    { minVolume, maxVolume, minRank: null, maxRank: null, targetLabel: labels.unranked, targetRankMidpoint: midpoint(labels.unranked) },
+  ];
+}
+
 /**
- * Section 7.2 Default Target Label Rule Table (boundary-inclusive).
+ * Exact 8-Bracket Excel Target Rank Formula (`=IF(AND(B5=0), ...)` through `10001..50000`).
+ * Volumes > 50,000 are handled separately by abnormal S/V normalization.
  */
 export const DEFAULT_KEYWORD_TARGET_RULES: KeywordTargetRule[] = [
-  // Volume <= 1000
-  { minVolume: 0, maxVolume: 1000, minRank: 1, maxRank: 3, targetLabel: "Maintain Top 3", targetRankMidpoint: 2 },
-  { minVolume: 0, maxVolume: 1000, minRank: 4, maxRank: 10, targetLabel: "Top 3", targetRankMidpoint: 2.5 },
-  { minVolume: 0, maxVolume: 1000, minRank: 11, maxRank: 20, targetLabel: "Top 5", targetRankMidpoint: 4.5 },
-  { minVolume: 0, maxVolume: 1000, minRank: 21, maxRank: 50, targetLabel: "Top 10", targetRankMidpoint: 8 },
-  { minVolume: 0, maxVolume: 1000, minRank: 51, maxRank: 100, targetLabel: "Top 20", targetRankMidpoint: 15 },
-  { minVolume: 0, maxVolume: 1000, minRank: null, maxRank: null, targetLabel: "Top 30", targetRankMidpoint: 25 },
-
-  // Volume 1001 - 10000
-  { minVolume: 1001, maxVolume: 10000, minRank: 1, maxRank: 3, targetLabel: "Maintain Top 3", targetRankMidpoint: 2 },
-  { minVolume: 1001, maxVolume: 10000, minRank: 4, maxRank: 10, targetLabel: "Top 5", targetRankMidpoint: 4.5 },
-  { minVolume: 1001, maxVolume: 10000, minRank: 11, maxRank: 20, targetLabel: "Top 10", targetRankMidpoint: 8 },
-  { minVolume: 1001, maxVolume: 10000, minRank: 21, maxRank: 50, targetLabel: "Top 15", targetRankMidpoint: 13 },
-  { minVolume: 1001, maxVolume: 10000, minRank: 51, maxRank: 100, targetLabel: "Top 30", targetRankMidpoint: 25 },
-  { minVolume: 1001, maxVolume: 10000, minRank: null, maxRank: null, targetLabel: "Top 50", targetRankMidpoint: 40 },
-
-  // Volume > 10000
-  { minVolume: 10001, maxVolume: null, minRank: 1, maxRank: 3, targetLabel: "Maintain Top 3", targetRankMidpoint: 2 },
-  { minVolume: 10001, maxVolume: null, minRank: 4, maxRank: 10, targetLabel: "Top 5", targetRankMidpoint: 4.5 },
-  { minVolume: 10001, maxVolume: null, minRank: 11, maxRank: 20, targetLabel: "Top 10", targetRankMidpoint: 8 },
-  { minVolume: 10001, maxVolume: null, minRank: 21, maxRank: 50, targetLabel: "Top 20", targetRankMidpoint: 15 },
-  { minVolume: 10001, maxVolume: null, minRank: 51, maxRank: 100, targetLabel: "Top 50", targetRankMidpoint: 40 },
-  { minVolume: 10001, maxVolume: null, minRank: null, maxRank: null, targetLabel: "Top 70", targetRankMidpoint: 60 },
+  // B5 = 0 & 0 < B5 < 101 (0–100)
+  ...makeBracketRules(0, 100, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Top 3",
+    r6_10: "Top 3",
+    r11_20: "Top 10",
+    r21_30: "Top 15",
+    r31_50: "Top 15",
+    r51_100: "Top 50",
+    unranked: "Top 50",
+  }),
+  // 100 < B5 < 501 (101–500)
+  ...makeBracketRules(101, 500, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Top 3",
+    r6_10: "Top 3",
+    r11_20: "Top 10",
+    r21_30: "Top 15",
+    r31_50: "Top 20",
+    r51_100: "Top 50",
+    unranked: "Top 70",
+  }),
+  // 500 < B5 < 1001 (501–1000)
+  ...makeBracketRules(501, 1000, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Top 3",
+    r6_10: "Top 3",
+    r11_20: "Top 10",
+    r21_30: "Top 20",
+    r31_50: "Top 30",
+    r51_100: "Top 50",
+    unranked: "Top 70",
+  }),
+  // 1000 < B5 < 2001 (1001–2000)
+  ...makeBracketRules(1001, 2000, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Top 3",
+    r6_10: "Top 5",
+    r11_20: "Maintain Top 20",
+    r21_30: "Top 20",
+    r31_50: "Top 20",
+    r51_100: "Top 50",
+    unranked: "Top 100",
+  }),
+  // 2000 < B5 < 5001 (2001–5000)
+  ...makeBracketRules(2001, 5000, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Top 3",
+    r6_10: "Top 5",
+    r11_20: "Maintain Top 20",
+    r21_30: "Maintain Top 30",
+    r31_50: "Top 30",
+    r51_100: "Top 50",
+    unranked: "Top 100",
+  }),
+  // 5000 < B5 < 10001 (5001–10000)
+  ...makeBracketRules(5001, 10000, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Maintain Top 5",
+    r6_10: "Maintain Top 10",
+    r11_20: "Maintain Top 20",
+    r21_30: "Maintain Top 30",
+    r31_50: "Maintain Top 50",
+    r51_100: "Maintain Top 100",
+    unranked: "Top 100",
+  }),
+  // 10000 < B5 < 50001 (10001–50000)
+  ...makeBracketRules(10001, 50000, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Maintain Top 5",
+    r6_10: "Maintain Top 10",
+    r11_20: "Maintain Top 20",
+    r21_30: "Maintain Top 30",
+    r31_50: "Maintain Top 50",
+    r51_100: "Maintain Top 100",
+    unranked: "N/A",
+  }),
+  // Fallback for abnormal high search volume (> 50,000)
+  ...makeBracketRules(50001, null, {
+    r1_3: "Maintain Top 3",
+    r4_5: "Maintain Top 5",
+    r6_10: "Maintain Top 10",
+    r11_20: "Maintain Top 20",
+    r21_30: "Maintain Top 30",
+    r31_50: "Maintain Top 50",
+    r51_100: "Maintain Top 100",
+    unranked: "N/A",
+  }),
 ];
 
 /**
- * Section 8.1 Supplied CTR Curves (Positions 1–10 only).
+ * Exact Supplied CTR Curves (Positions 1–10 only).
  * Values are percentages (e.g. 20.02 = 20.02% CTR).
- * Positions 11–100 are intentionally null (unavailable unless a custom client curve is supplied).
+ * Positions 11–100 return null unless a custom extended client curve is supplied.
  */
 export const SUPPLIED_CTR_CURVES: Record<CtrModelMode, readonly number[]> = {
   all_serps: [20.02, 10.36, 3.89, 1.71, 1.08, 0.73, 0.46, 0.47, 0.54, 0.58],
@@ -88,39 +217,115 @@ export const SUPPLIED_CTR_CURVES: Record<CtrModelMode, readonly number[]> = {
 };
 
 export interface AuthorityProjectionTier {
+  bucketName: string;
   minScore: number;
   maxScore: number;
-  expectedGainMin: number;
-  expectedGainMax: number;
+  expectedGainMin: number; // DA expected gain (+2 / +1)
+  expectedGainMax: number; // DR expected gain (+3 / +2 / +1)
+  daGain: number;
+  drGain: number;
   expectedGainLabel: string;
   timeframeLabel: string;
   estimatedMonthsMin: number;
+  guidance: string;
 }
 
 /**
- * Section 9 DA & DR Independent Projection Table
+ * DA & DR Independent Growth Projection Benchmarks
  */
 export const AUTHORITY_PROJECTION_TABLE: AuthorityProjectionTier[] = [
-  { minScore: 0, maxScore: 20, expectedGainMin: 2, expectedGainMax: 3, expectedGainLabel: "+2 / +3", timeframeLabel: "1 month", estimatedMonthsMin: 1 },
-  { minScore: 21, maxScore: 40, expectedGainMin: 1, expectedGainMax: 2, expectedGainLabel: "+1 / +2", timeframeLabel: "1 month", estimatedMonthsMin: 1 },
-  { minScore: 41, maxScore: 60, expectedGainMin: 1, expectedGainMax: 1, expectedGainLabel: "+1 / +1", timeframeLabel: "1 month", estimatedMonthsMin: 1 },
-  { minScore: 61, maxScore: 80, expectedGainMin: 1, expectedGainMax: 1, expectedGainLabel: "+1 / +1", timeframeLabel: "1.5 months", estimatedMonthsMin: 1.5 },
-  { minScore: 81, maxScore: 90, expectedGainMin: 1, expectedGainMax: 1, expectedGainLabel: "+1 / +1", timeframeLabel: "2 months", estimatedMonthsMin: 2 },
-  { minScore: 91, maxScore: 100, expectedGainMin: 1, expectedGainMax: 1, expectedGainLabel: "+1 / +1", timeframeLabel: "3+ months", estimatedMonthsMin: 3 },
+  {
+    bucketName: "Bucket 1: 0–20",
+    minScore: 0,
+    maxScore: 20,
+    expectedGainMin: 2,
+    expectedGainMax: 3,
+    daGain: 2,
+    drGain: 3,
+    expectedGainLabel: "+2 / +3",
+    timeframeLabel: "1 month",
+    estimatedMonthsMin: 1,
+    guidance: "Prioritise relevant directories, business listings, niche citations, guest posts & contextual backlinks to build foundation.",
+  },
+  {
+    bucketName: "Bucket 2: 21–40",
+    minScore: 21,
+    maxScore: 40,
+    expectedGainMin: 1,
+    expectedGainMax: 2,
+    daGain: 1,
+    drGain: 2,
+    expectedGainLabel: "+1 / +2",
+    timeframeLabel: "1 month",
+    estimatedMonthsMin: 1,
+    guidance: "Build links from relevant industry websites and established domains; focus on backlink quality, relevance & RD diversity.",
+  },
+  {
+    bucketName: "Bucket 3: 41–60",
+    minScore: 41,
+    maxScore: 60,
+    expectedGainMin: 1,
+    expectedGainMax: 1,
+    daGain: 1,
+    drGain: 1,
+    expectedGainLabel: "+1 / +1",
+    timeframeLabel: "1 month",
+    estimatedMonthsMin: 1,
+    guidance: "Focus on high-authority referring domains, digital PR, editorial mentions and relevant contextual links.",
+  },
+  {
+    bucketName: "Bucket 4: 61–80",
+    minScore: 61,
+    maxScore: 80,
+    expectedGainMin: 1,
+    expectedGainMax: 1,
+    daGain: 1,
+    drGain: 1,
+    expectedGainLabel: "+1 / +1",
+    timeframeLabel: "1.5 months",
+    estimatedMonthsMin: 1.5,
+    guidance: "Focus on authoritative publications, strong editorial backlinks, digital PR and high-quality industry mentions.",
+  },
+  {
+    bucketName: "Bucket 5: 81–90",
+    minScore: 81,
+    maxScore: 90,
+    expectedGainMin: 1,
+    expectedGainMax: 1,
+    daGain: 1,
+    drGain: 1,
+    expectedGainLabel: "+1 / +1",
+    timeframeLabel: "2 months",
+    estimatedMonthsMin: 2,
+    guidance: "Prioritise quality over quantity; acquire links from highly authoritative and trusted websites.",
+  },
+  {
+    bucketName: "Bucket 6: 91–100",
+    minScore: 91,
+    maxScore: 100,
+    expectedGainMin: 1,
+    expectedGainMax: 1,
+    daGain: 1,
+    drGain: 1,
+    expectedGainLabel: "+1 / +1",
+    timeframeLabel: "3 months or more",
+    estimatedMonthsMin: 3,
+    guidance: "Focus on exceptional editorial backlinks, top-tier publications and sustained brand authority.",
+  },
 ];
 
 export type RawRankInput = number | string | null | undefined;
 
 export function parseRank(raw: RawRankInput): {
   numericRank: number | null;
-  statusTag: "ranked" | "not_in_top_100" | "na" | "blank";
+  statusTag: "ranked" | "not_in_top_20" | "na" | "blank";
 } {
   if (raw === null || raw === undefined) {
     return { numericRank: null, statusTag: "blank" };
   }
   if (typeof raw === "number") {
     if (!Number.isFinite(raw) || raw <= 0) return { numericRank: null, statusTag: "na" };
-    if (raw > 100) return { numericRank: null, statusTag: "not_in_top_100" };
+    if (raw > 100) return { numericRank: null, statusTag: "not_in_top_20" };
     return { numericRank: Math.round(raw), statusTag: "ranked" };
   }
   const s = raw.trim();
@@ -129,12 +334,17 @@ export function parseRank(raw: RawRankInput): {
   if (lower === "n/a" || lower === "na" || lower === "-") {
     return { numericRank: null, statusTag: "na" };
   }
-  if (lower.includes("not in") || lower.includes(">100") || lower.includes("not ranking")) {
-    return { numericRank: null, statusTag: "not_in_top_100" };
+  if (
+    lower.includes("not in") ||
+    lower.includes(">100") ||
+    lower.includes(">20") ||
+    lower.includes("not ranking")
+  ) {
+    return { numericRank: null, statusTag: "not_in_top_20" };
   }
   const n = Number(s.replace(/,/g, ""));
   if (!Number.isFinite(n) || n <= 0) return { numericRank: null, statusTag: "na" };
-  if (n > 100) return { numericRank: null, statusTag: "not_in_top_100" };
+  if (n > 100) return { numericRank: null, statusTag: "not_in_top_20" };
   return { numericRank: Math.round(n), statusTag: "ranked" };
 }
 
@@ -142,13 +352,13 @@ export function classifyRankingBucket(raw: RawRankInput): RankingBucket | "N/A" 
   const { numericRank, statusTag } = parseRank(raw);
   if (statusTag === "na") return "N/A";
   if (statusTag === "blank") return "Blank";
-  if (statusTag === "not_in_top_100" || numericRank === null) return "Not ranking";
+  if (statusTag === "not_in_top_20" || numericRank === null || numericRank > 20) {
+    return "Not in Top 20";
+  }
   if (numericRank <= 3) return "1-3";
   if (numericRank <= 5) return "4-5";
   if (numericRank <= 10) return "6-10";
-  if (numericRank <= 20) return "11-20";
-  if (numericRank <= 50) return "21-50";
-  return "51-100";
+  return "11-20";
 }
 
 export function getCtrForPosition(
@@ -164,7 +374,7 @@ export function getCtrForPosition(
   if (customExtendedCtrPct && typeof customExtendedCtrPct[pos] === "number") {
     return customExtendedCtrPct[pos];
   }
-  return null; // Positions 11–100 unavailable unless custom curve is supplied
+  return null;
 }
 
 export function computeTargetRule(
@@ -176,7 +386,7 @@ export function computeTargetRule(
     return null;
   }
   const { numericRank, statusTag } = parseRank(rawRank);
-  if (statusTag === "na" || statusTag === "blank") {
+  if (statusTag === "blank") {
     return null;
   }
   for (const rule of rules) {
@@ -185,7 +395,7 @@ export function computeTargetRule(
       (rule.maxVolume === null || searchVolume <= rule.maxVolume);
     if (!volOk) continue;
 
-    if (numericRank === null) {
+    if (statusTag === "na" || statusTag === "not_in_top_20" || numericRank === null) {
       if (rule.minRank === null && rule.maxRank === null) return rule;
     } else if (
       rule.minRank !== null &&
@@ -210,17 +420,26 @@ export interface KeywordProjectionInput {
   excludedFromBaseline?: boolean;
 }
 
+export type KeywordNormalizationFlag =
+  | "Normal"
+  | "Abnormal High S/V (>50k)"
+  | "Navigational / Login Normalized"
+  | "Branded Excluded";
+
 export interface KeywordProjectionRow {
   keyword: string;
   pageType: "Pillar" | "Blog" | "Category" | "Other";
   searchVolume: number | null;
+  normalizedSearchVolume: number | null;
   currentRank: number | null;
-  rankStatus: "ranked" | "not_in_top_100" | "na" | "blank";
+  rawNumericRank: number | null;
+  rankStatus: "ranked" | "not_in_top_20" | "na" | "blank";
   bucket: RankingBucket | "N/A" | "Blank";
   targetLabel: TargetRankLabel;
   intent: KeywordIntent;
   isBranded: boolean;
   ctrMode: CtrModelMode;
+  normalizationFlag: KeywordNormalizationFlag;
   periods: {
     periodIndex: 1 | 2 | 3 | 4;
     projectedRank: number | null;
@@ -241,11 +460,14 @@ export function classifyKeywordIntent(
     (b) => b.trim().length > 1 && lower.includes(b.trim().toLowerCase())
   );
 
-  if (/\b(login|sign in|signin|portal|account|dashboard)\b/.test(lower)) {
+  if (/\b(login|log in|sign in|signin|portal|account|dashboard|my account|otp)\b/.test(lower)) {
     return { intent: "Login / Account", isBranded };
   }
   if (/\b(support|help|contact|customer care|helpline|refund)\b/.test(lower)) {
     return { intent: "Support", isBranded };
+  }
+  if (/\b(official site|website|homepage|app download|near me location|store locator|youtube|instagram|wikipedia|amazon|flipkart)\b/.test(lower)) {
+    return { intent: "Navigational", isBranded };
   }
   if (isBranded) {
     return { intent: "Branded", isBranded: true };
@@ -295,13 +517,37 @@ export function buildKeywordProjection(
   const matchedRule = computeTargetRule(input.searchVolume, input.currentRank);
   const outlier = detectTrafficOutlier(input.historicalClicks);
 
+  // Normalize abnormal search volumes (> 50k) and navigational / login / branded queries
+  let normalizationFlag: KeywordNormalizationFlag = "Normal";
+  let normalizedSearchVolume = input.searchVolume;
+  let autoExcluded = Boolean(input.excludedFromBaseline);
+
+  if (isBranded) {
+    normalizationFlag = "Branded Excluded";
+    normalizedSearchVolume = 0;
+    autoExcluded = true;
+  } else if (
+    intent === "Login / Account" ||
+    intent === "Navigational" ||
+    intent === "Support"
+  ) {
+    normalizationFlag = "Navigational / Login Normalized";
+    // Dampen click weight cleanly so portal/login/known-site terms don't inflate SEO traffic
+    normalizedSearchVolume =
+      input.searchVolume !== null ? Math.round(input.searchVolume * 0.1) : null;
+    autoExcluded = true;
+  } else if (input.searchVolume !== null && input.searchVolume > 50000) {
+    normalizationFlag = "Abnormal High S/V (>50k)";
+    normalizedSearchVolume = 50000;
+  }
+
   const startRank =
-    parsed.numericRank ?? (parsed.statusTag === "not_in_top_100" ? 101 : null);
+    parsed.numericRank ?? (parsed.statusTag === "not_in_top_20" ? 21 : null);
   const endRank = matchedRule?.targetRankMidpoint ?? null;
 
   const periods: KeywordProjectionRow["periods"] = ([1, 2, 3, 4] as const).map(
     (idx) => {
-      if (startRank === null || endRank === null || input.searchVolume === null) {
+      if (startRank === null || endRank === null || normalizedSearchVolume === null) {
         return {
           periodIndex: idx,
           projectedRank: null,
@@ -309,18 +555,21 @@ export function buildKeywordProjection(
           projectedTraffic: null,
         };
       }
-      // Smooth progression across 4 periods toward target rank midpoint
-      const factor = idx / 4;
+      // If Target Rule says "Maintain ...", preserve current rank when already inside or near target
+      const isMaintain = matchedRule?.targetLabel.startsWith("Maintain") ?? false;
+      const effectiveEndRank = isMaintain ? Math.min(startRank, endRank) : endRank;
+      const factor = periodUnit === "Quarterly" ? Math.min(1, idx * 0.25) : idx / 4;
       const interpolated = Math.max(
         1,
-        Math.round(startRank + (endRank - startRank) * factor)
+        Math.round(startRank + (effectiveEndRank - startRank) * factor)
       );
-      const projectedRank = interpolated > 100 ? null : interpolated;
+      // Count projections only between 1 and 20; anything > 20 counts as Not in Top 20
+      const projectedRank = interpolated > 20 ? null : interpolated;
       const ctrPct = getCtrForPosition(projectedRank, ctrMode);
       const projectedTraffic =
-        ctrPct !== null && input.searchVolume > 0
-          ? Math.round((input.searchVolume * ctrPct) / 100)
-          : null;
+        ctrPct !== null && normalizedSearchVolume > 0
+          ? Math.round((normalizedSearchVolume * ctrPct) / 100)
+          : 0;
       return {
         periodIndex: idx,
         projectedRank,
@@ -330,24 +579,32 @@ export function buildKeywordProjection(
     }
   );
 
-  // Unit label intentionally preserved on caller report headers (`periodUnit`)
-  void periodUnit;
+  // Only ranks 1..20 are counted individually; >20 are counted as Not in Top 20
+  const countedCurrentRank =
+    parsed.numericRank !== null && parsed.numericRank <= 20 ? parsed.numericRank : null;
+  const rankStatus: KeywordProjectionRow["rankStatus"] =
+    parsed.numericRank !== null && parsed.numericRank > 20
+      ? "not_in_top_20"
+      : parsed.statusTag;
 
   return {
     keyword: input.keyword,
     pageType: input.pageType ?? "Other",
     searchVolume: input.searchVolume,
-    currentRank: parsed.numericRank,
-    rankStatus: parsed.statusTag,
+    normalizedSearchVolume,
+    currentRank: countedCurrentRank,
+    rawNumericRank: parsed.numericRank,
+    rankStatus,
     bucket,
     targetLabel: matchedRule?.targetLabel ?? "N/A",
     intent,
     isBranded,
     ctrMode,
+    normalizationFlag,
     periods,
-    isOutlier: outlier.isOutlier,
+    isOutlier: outlier.isOutlier || normalizationFlag !== "Normal",
     outlierReason: outlier.reason,
-    excludedFromBaseline: Boolean(input.excludedFromBaseline),
+    excludedFromBaseline: autoExcluded,
   };
 }
 
@@ -358,18 +615,26 @@ export function projectAuthorityMetric(
   metric: "DA" | "DR";
   currentScore: number | null;
   tierLabel: string;
+  bucketName: string;
   expectedGain: string;
+  independentGain: number | null;
   timeframeLabel: string;
   projectedNextRange: string;
+  projectedNextScore: number | null;
+  guidance: string;
 } {
   if (currentScore === null || !Number.isFinite(currentScore) || currentScore < 0) {
     return {
       metric: metricName,
       currentScore: null,
       tierLabel: "Insufficient Data",
+      bucketName: "N/A",
       expectedGain: "N/A",
+      independentGain: null,
       timeframeLabel: "N/A",
       projectedNextRange: "N/A",
+      projectedNextScore: null,
+      guidance: "Connect Moz DA / Ahrefs DR snapshot to evaluate independent authority tier.",
     };
   }
   const clamped = Math.max(0, Math.min(100, Math.round(currentScore)));
@@ -378,14 +643,19 @@ export function projectAuthorityMetric(
       (t) => clamped >= t.minScore && clamped <= t.maxScore
     ) ?? AUTHORITY_PROJECTION_TABLE[0];
 
-  const nextMin = Math.min(100, clamped + tier.expectedGainMin);
-  const nextMax = Math.min(100, clamped + tier.expectedGainMax);
+  const independentGain = metricName === "DA" ? tier.daGain : tier.drGain;
+  const projectedNextScore = Math.min(100, clamped + independentGain);
+
   return {
     metric: metricName,
     currentScore: clamped,
     tierLabel: `${tier.minScore}-${tier.maxScore}`,
+    bucketName: tier.bucketName,
     expectedGain: tier.expectedGainLabel,
+    independentGain,
     timeframeLabel: tier.timeframeLabel,
-    projectedNextRange: nextMin === nextMax ? `${nextMin}` : `${nextMin}-${nextMax}`,
+    projectedNextRange: `${projectedNextScore}`,
+    projectedNextScore,
+    guidance: tier.guidance,
   };
 }

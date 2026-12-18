@@ -17,6 +17,7 @@ import type { KeywordProjectionInput } from "./keywordForecast";
 import { parseSepWorkbook, type SepSnapshotSummary } from "./sepParser";
 import { summarizeWowMomReport, type WowMomReport } from "./wowMom";
 import { dataFilePath } from "./runtimeData";
+import { getGaGscIntegrationSummary, resolveGoogleApiToken } from "./googleGaGsc";
 
 type KpiInputRow = Parameters<typeof summarizeWowMomReport>[0]["kpis"][number];
 
@@ -32,6 +33,9 @@ export interface ServiceAccountCredentials {
 export interface ClientSheetMapping {
   clientId: string;
   spreadsheetId: string;
+  spreadsheetUrl?: string;
+  driveFolderId?: string;
+  driveFolderUrl?: string;
   range: string;
   lastSyncedAt?: string;
   lastSheetTitle?: string;
@@ -39,8 +43,15 @@ export interface ClientSheetMapping {
   lastRowCount?: number;
 }
 
+export interface GoogleWorkspaceDriveConfig {
+  rootFolderId?: string | null;
+  rootFolderName?: string | null;
+  masterSepTemplateId?: string | null;
+}
+
 export interface GoogleSheetsConfigStore {
   mappings: Record<string, ClientSheetMapping>;
+  workspaceConfig?: GoogleWorkspaceDriveConfig;
 }
 
 const CONFIG_PATH = dataFilePath("google-sheets-config.json");
@@ -179,6 +190,7 @@ export async function readGoogleSheetsConfig(): Promise<GoogleSheetsConfigStore>
         ...initial.mappings,
         ...(parsed.mappings ?? {}),
       },
+      workspaceConfig: parsed.workspaceConfig,
     };
   } catch {
     return initial;
@@ -190,20 +202,29 @@ export async function writeGoogleSheetsConfig(config: GoogleSheetsConfigStore): 
   await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2), "utf8");
 }
 
-export async function getGoogleSheetsIntegrationSummary() {
-  const sa = await loadServiceAccountCredentials();
+export async function getGoogleSheetsIntegrationSummary(cookieRaw?: string | null) {
+  const [sa, gaGsc] = await Promise.all([
+    loadServiceAccountCredentials(),
+    getGaGscIntegrationSummary(cookieRaw),
+  ]);
   const defaultSheetId = extractGoogleSheetId(process.env.GOOGLE_SHEET_ID?.trim() || "");
   const defaultRange = process.env.GOOGLE_SHEET_RANGE?.trim() || "Sheet1!A1:Z1000";
   return {
-    configured: Boolean(sa),
+    configured: Boolean(sa) || gaGsc.oauthSignedIn,
+    serviceAccountConfigured: Boolean(sa),
     serviceAccountEmail: sa?.client_email ?? null,
     projectId: sa?.project_id ?? null,
+    oauthSignedIn: gaGsc.oauthSignedIn,
+    oauthEmail: gaGsc.oauthEmail,
     defaultSheetId: defaultSheetId || null,
     defaultRange,
   };
 }
 
-export async function fetchGoogleSheetMetadata(spreadsheetIdInput: string): Promise<{
+export async function fetchGoogleSheetMetadata(
+  spreadsheetIdInput: string,
+  cookieRaw?: string | null
+): Promise<{
   spreadsheetId: string;
   title: string;
   tabs: string[];
@@ -211,7 +232,7 @@ export async function fetchGoogleSheetMetadata(spreadsheetIdInput: string): Prom
   const spreadsheetId = extractGoogleSheetId(spreadsheetIdInput);
   if (!spreadsheetId) throw new Error("Missing Google Sheet ID.");
 
-  const { token, clientEmail } = await getGoogleAccessToken();
+  const { token, identity } = await resolveGoogleApiToken(cookieRaw, undefined, SHEETS_SCOPE);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
     spreadsheetId
   )}?fields=properties.title,sheets.properties.title`;
@@ -229,7 +250,7 @@ export async function fetchGoogleSheetMetadata(spreadsheetIdInput: string): Prom
   if (!res.ok) {
     if (res.status === 403 || res.status === 404) {
       throw new Error(
-        `Sheet access error (${res.status}): ${json.error?.message || "Permission denied"}. Share the Google Sheet as Viewer with ${clientEmail}.`
+        `Sheet access error (${res.status}): ${json.error?.message || "Permission denied"}. Ensure "${identity}" has access to this Google Sheet.`
       );
     }
     throw new Error(`Google Sheets API error (${res.status}): ${json.error?.message || "Failed to read metadata"}`);
@@ -244,13 +265,14 @@ export async function fetchGoogleSheetMetadata(spreadsheetIdInput: string): Prom
 
 export async function readGoogleSheetValues(
   spreadsheetIdInput: string,
-  range: string
+  range: string,
+  cookieRaw?: string | null
 ): Promise<{
   resolvedRange: string;
   values: string[][];
 }> {
   const spreadsheetId = extractGoogleSheetId(spreadsheetIdInput);
-  const { token } = await getGoogleAccessToken();
+  const { token } = await resolveGoogleApiToken(cookieRaw, undefined, SHEETS_SCOPE);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
     spreadsheetId
   )}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`;
@@ -277,7 +299,8 @@ export async function readGoogleSheetValues(
 
 export async function fetchAllTabsAsMatrices(
   spreadsheetIdInput: string,
-  preferredRange?: string
+  preferredRange?: string,
+  cookieRaw?: string | null
 ): Promise<{
   spreadsheetId: string;
   title: string;
@@ -286,8 +309,8 @@ export async function fetchAllTabsAsMatrices(
   previewTab: string;
   previewRows: string[][];
 }> {
-  const meta = await fetchGoogleSheetMetadata(spreadsheetIdInput);
-  const { token } = await getGoogleAccessToken();
+  const meta = await fetchGoogleSheetMetadata(spreadsheetIdInput, cookieRaw);
+  const { token } = await resolveGoogleApiToken(cookieRaw, undefined, SHEETS_SCOPE);
 
   // Read up to 20 tabs in one batchGet request for fast, quota-friendly syncing.
   const targetTabs = meta.tabs.slice(0, 20);
@@ -587,6 +610,7 @@ export async function syncLiveGoogleSheetForClient(params: {
   spreadsheetId: string;
   range?: string;
   existingSnapshots: { id: string; contentHash: string }[];
+  cookieRaw?: string | null;
 }): Promise<{
   title: string;
   spreadsheetId: string;
@@ -598,7 +622,11 @@ export async function syncLiveGoogleSheetForClient(params: {
   liveImplementations: ImplementationItem[];
   liveKeywords: KeywordProjectionInput[];
 }> {
-  const fetched = await fetchAllTabsAsMatrices(params.spreadsheetId, params.range);
+  const fetched = await fetchAllTabsAsMatrices(
+    params.spreadsheetId,
+    params.range,
+    params.cookieRaw
+  );
 
   // Build in-memory XLSX workbook from live Sheets matrices so deterministic SEP parser works identically.
   const wb = XLSX.utils.book_new();

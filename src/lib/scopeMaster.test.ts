@@ -34,10 +34,10 @@ function makeItem(overrides: Partial<ScopePlanItem>): ScopePlanItem {
 }
 
 describe("Digital Marketing Scope Master", () => {
-  it("covers SEO, GEO, ASO, GMB, and REDDIT modules in the master catalogue", () => {
+  it("covers SEO, GEO, ASO, GMB, REDDIT, and SCRUB modules in the master catalogue", () => {
     const services = new Set(DEFAULT_ACTIVITY_MASTER.map((a) => a.service));
-    expect(services).toEqual(new Set(["SEO", "GEO", "ASO", "GMB", "REDDIT"]));
-    expect(DEFAULT_ACTIVITY_MASTER.length).toBeGreaterThanOrEqual(50);
+    expect(services).toEqual(new Set(["SEO", "GEO", "ASO", "GMB", "REDDIT", "SCRUB"]));
+    expect(DEFAULT_ACTIVITY_MASTER.length).toBeGreaterThanOrEqual(55);
   });
 
   it("treats missing targets as null (N/A), never zero", () => {
@@ -91,5 +91,50 @@ describe("Digital Marketing Scope Master", () => {
     expect(roleCan("team", "catalogue")).toBe(false);
     expect(roleCan("team", "execute")).toBe(true);
     expect(roleCan("client", "execute")).toBe(false);
+  });
+
+  it("computes equal-weighted delivery health, over/under-delivery counts, and execution buckets", () => {
+    const items = [
+      makeItem({
+        id: "c1",
+        activityName: "Content strategy items",
+        category: "Content",
+        executionBucket: "Content",
+        plannedQuantity: 10,
+        completedQuantity: 5,
+        status: "In Progress",
+      }),
+      makeItem({
+        id: "o1",
+        activityName: "Backlinks built",
+        category: "Off-Page / Authority",
+        executionBucket: "Off-Page",
+        plannedQuantity: 20,
+        completedQuantity: 25,
+        status: "Completed",
+      }),
+      makeItem({
+        id: "r1",
+        service: "REDDIT",
+        linkedServices: ["REDDIT"],
+        activityName: "Reddit postings live",
+        category: "Community Threads",
+        executionBucket: "Reddit",
+        plannedQuantity: 4,
+        completedQuantity: 4,
+        status: "Completed",
+      }),
+    ];
+
+    const summary = computeScopeSummary(items, "2026-12-15");
+    // Equal-weighted: (0.5 + 1.0 + 1.0) / 3 = 83.3%
+    expect(summary.deliveryHealthPct).toBe(83.3);
+    expect(summary.underDeliveredCount).toBe(1);
+    expect(summary.overDeliveredCount).toBe(1);
+    expect(summary.overDeliveredUnits).toBe(5);
+    expect(summary.onTargetCount).toBe(1);
+    expect(summary.byBucket.Content.deliveryHealthPct).toBe(50);
+    expect(summary.byBucket["Off-Page"].overDelivered).toBe(1);
+    expect(summary.byBucket.Reddit.onTarget).toBe(1);
   });
 });

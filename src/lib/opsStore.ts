@@ -6,6 +6,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { DATA_DIR, dataFilePath } from "./runtimeData";
+import { normalizeDomain } from "./domains";
 import {
   DEFAULT_BGO_DIMENSIONS,
   DEFAULT_HEALTH_CONFIG,
@@ -971,6 +972,9 @@ export async function readOpsState(): Promise<BlueprintOpsState> {
         ...initial.competitorsByClient,
         ...(parsed.competitorsByClient ?? {}),
       },
+      relationshipByClient: parsed.relationshipByClient ?? {},
+      communicationByClient: parsed.communicationByClient ?? {},
+      brandRegexByClient: parsed.brandRegexByClient ?? {},
       marketEvents: parsed.marketEvents ?? initial.marketEvents,
       forecastRevisions: parsed.forecastRevisions ?? initial.forecastRevisions,
       auditLogs: parsed.auditLogs ?? initial.auditLogs,
@@ -1001,6 +1005,47 @@ export async function writeOpsState(state: BlueprintOpsState): Promise<void> {
   opsCache = { value: state, expiresAt: Date.now() + OPS_CACHE_TTL_MS };
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(OPS_FILE, JSON.stringify(state, null, 2), "utf8");
+}
+
+/**
+ * Sync a client's configured competitor domains into `ops.competitorsByClient`
+ * while preserving any existing benchmark metrics (DR, traffic, etc.).
+ */
+export async function syncClientCompetitorsInOps(
+  clientId: string,
+  competitors: string[]
+): Promise<void> {
+  const ops = await readOpsState();
+  const existing = ops.competitorsByClient[clientId] ?? [];
+  const byDomain = new Map(
+    existing.map((c) => [normalizeDomain(c.domain) || c.domain.toLowerCase(), c])
+  );
+  const today = new Date().toISOString().slice(0, 10);
+
+  const next = competitors.map((raw, idx) => {
+    const domain = normalizeDomain(raw) || raw.trim().toLowerCase();
+    const prev = byDomain.get(domain);
+    if (prev) return { ...prev, domain };
+    return {
+      id: `comp_${clientId}_${Date.now()}_${idx}`,
+      clientId,
+      domain,
+      dr: null,
+      estOrganicTraffic: null,
+      referringDomains: null,
+      visibilityChangePct: null,
+      source: "Client Profile" as const,
+      capturedAt: today,
+    };
+  });
+
+  const unchanged =
+    existing.length === next.length &&
+    existing.every((e, i) => (normalizeDomain(e.domain) || e.domain.toLowerCase()) === next[i].domain);
+  if (unchanged) return;
+
+  ops.competitorsByClient[clientId] = next;
+  await writeOpsState(ops);
 }
 
 export function getMonthlyAiSpend(state: BlueprintOpsState): {

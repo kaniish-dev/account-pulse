@@ -81,17 +81,25 @@ describe("Blueprint v1.1 3-Pillar Health Engine", () => {
 });
 
 describe("Blueprint v1.1 Keyword Projection, CTR Curves & DA/DR Tables", () => {
-  it("applies boundary-inclusive Target Rules and ranking buckets without collapsing N/A", () => {
+  it("applies boundary-inclusive Excel Target Rules (all 8 tiers) and ranking buckets without collapsing N/A", () => {
+    expect(computeTargetRule(0, 4)?.targetLabel).toBe("Top 3");
+    expect(computeTargetRule(100, 35)?.targetLabel).toBe("Top 15");
+    expect(computeTargetRule(400, 35)?.targetLabel).toBe("Top 20");
     expect(computeTargetRule(1000, 10)?.targetLabel).toBe("Top 3");
     expect(computeTargetRule(1001, 10)?.targetLabel).toBe("Top 5");
-    expect(computeTargetRule(10001, "Not in Top 100")?.targetLabel).toBe("Top 70");
+    expect(computeTargetRule(1500, 15)?.targetLabel).toBe("Maintain Top 20");
+    expect(computeTargetRule(8000, 8)?.targetLabel).toBe("Maintain Top 10");
+    expect(computeTargetRule(10001, "Not in Top 100")?.targetLabel).toBe("N/A");
     expect(classifyRankingBucket(3)).toBe("1-3");
-    expect(classifyRankingBucket(51)).toBe("51-100");
+    expect(classifyRankingBucket(20)).toBe("11-20");
+    expect(classifyRankingBucket(21)).toBe("Not in Top 20");
+    expect(classifyRankingBucket(51)).toBe("Not in Top 20");
     expect(classifyRankingBucket("N/A")).toBe("N/A");
-    expect(classifyRankingBucket("Not in Top 100")).toBe("Not ranking");
+    expect(classifyRankingBucket("Not in Top 20")).toBe("Not in Top 20");
+    expect(classifyRankingBucket("Not in Top 100")).toBe("Not in Top 20");
   });
 
-  it("uses exact All SERPs vs With AI Overview CTR curves for Pos 1-10 and returns null for 11-100", () => {
+  it("uses exact All SERPs vs With AI Overview CTR curves for Pos 1-10 and normalizes login/abnormal S/V queries", () => {
     expect(getCtrForPosition(1, "all_serps")).toBe(20.02);
     expect(getCtrForPosition(1, "with_ai_overview")).toBe(9.69);
     expect(getCtrForPosition(11, "all_serps")).toBeNull();
@@ -102,17 +110,40 @@ describe("Blueprint v1.1 Keyword Projection, CTR Curves & DA/DR Tables", () => {
       currentRank: 4,
       hasAiOverview: true,
     });
-    expect(row.targetLabel).toBe("Top 5");
+    expect(row.targetLabel).toBe("Top 3");
     expect(row.periods[3].projectedTraffic).toBeGreaterThan(0);
+
+    const loginRow = buildKeywordProjection({
+      keyword: "client portal login sign in",
+      searchVolume: 9000,
+      currentRank: 2,
+    });
+    expect(loginRow.normalizationFlag).toBe("Navigational / Login Normalized");
+    expect(loginRow.excludedFromBaseline).toBe(true);
+
+    const highSvRow = buildKeywordProjection({
+      keyword: "coffee",
+      searchVolume: 120000,
+      currentRank: 8,
+    });
+    expect(highSvRow.normalizationFlag).toBe("Abnormal High S/V (>50k)");
+    expect(highSvRow.normalizedSearchVolume).toBe(50000);
   });
 
-  it("evaluates Moz DA and Ahrefs DR independently against Section 9 tiers", () => {
-    const da = projectAuthorityMetric("DA", 18);
-    const dr = projectAuthorityMetric("DR", 64);
-    expect(da.expectedGain).toBe("+2 / +3");
-    expect(da.timeframeLabel).toBe("1 month");
-    expect(dr.expectedGain).toBe("+1 / +1");
-    expect(dr.timeframeLabel).toBe("1.5 months");
+  it("evaluates Moz DA and Ahrefs DR independently against the 6 benchmark tiers", () => {
+    const da18 = projectAuthorityMetric("DA", 18);
+    const dr15 = projectAuthorityMetric("DR", 15);
+    expect(da18.independentGain).toBe(2);
+    expect(da18.projectedNextScore).toBe(20);
+    expect(dr15.independentGain).toBe(3);
+    expect(dr15.projectedNextScore).toBe(18);
+
+    const da35 = projectAuthorityMetric("DA", 35);
+    const dr48 = projectAuthorityMetric("DR", 48);
+    const dr64 = projectAuthorityMetric("DR", 64);
+    expect(da35.independentGain).toBe(1);
+    expect(dr48.independentGain).toBe(1);
+    expect(dr64.timeframeLabel).toBe("1.5 months");
   });
 });
 

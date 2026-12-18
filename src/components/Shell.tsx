@@ -22,6 +22,7 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { BLUEPRINT_ROLES, getRolePermissions, type BlueprintRole } from "@/lib/opsTypes";
 import { Magnetic, PulseWaveform, useSlidingIndicator } from "./Tactile";
 
 const NAV = [
@@ -111,6 +112,40 @@ export function Shell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoHover, setLogoHover] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
+  const [activeRole, setActiveRole] = useState<BlueprintRole>("Founder");
+  const [switchingRole, setSwitchingRole] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/blueprint")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.ops?.activeRole) {
+          setActiveRole(d.ops.activeRole as BlueprintRole);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  async function handleRoleChange(nextRole: BlueprintRole) {
+    setActiveRole(nextRole);
+    setSwitchingRole(true);
+    try {
+      await fetch("/api/blueprint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_role", role: nextRole }),
+      });
+      router.refresh();
+    } finally {
+      setSwitchingRole(false);
+    }
+  }
+
+  const canViewRetainer = getRolePermissions(activeRole).canViewRetainer;
 
   const activeNav =
     NAV.find((item) =>
@@ -175,8 +210,39 @@ export function Shell({ children }: { children: ReactNode }) {
         <NavItems onNavigate={() => setMobileOpen(false)} />
       </div>
 
-      {/* Interactive compact profile card */}
-      <div className="border-t border-white/10 p-3">
+      {/* Interactive compact role & profile card */}
+      <div className="border-t border-white/10 p-3 space-y-2">
+        <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-neutral-400">
+              Role view
+            </span>
+            <span
+              className={clsx(
+                "rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold",
+                canViewRetainer
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "bg-amber-500/20 text-amber-300"
+              )}
+            >
+              {canViewRetainer ? "Retainer visible" : "Retainer hidden"}
+            </span>
+          </div>
+          <select
+            aria-label="Active workspace role"
+            value={activeRole}
+            disabled={switchingRole}
+            onChange={(e) => handleRoleChange(e.target.value as BlueprintRole)}
+            className="mt-1.5 w-full rounded-lg border border-white/15 bg-neutral-900 px-2 py-1 font-mono text-[11px] font-semibold text-white outline-none focus:border-white/40"
+          >
+            {BLUEPRINT_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="rounded-xl border border-white/10 bg-white/[0.04] transition-colors hover:border-white/20">
           <button
             type="button"

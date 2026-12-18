@@ -6,6 +6,7 @@ import {
   getRolePermissions,
   readOpsState,
   writeOpsState,
+  type BlueprintOpsState,
   type BlueprintRole,
   type ServiceCatalogKey,
   type ServiceHealthEntry,
@@ -618,6 +619,116 @@ export async function POST(req: Request) {
       case "update_ai_budget": {
         ops.aiBudgetMonthlyUsd = Math.max(0, Number(body.budgetUsd ?? ops.aiBudgetMonthlyUsd));
         ops.aiFallbackEnabled = Boolean(body.fallbackEnabled ?? ops.aiFallbackEnabled);
+        break;
+      }
+      case "update_relationship_kpis": {
+        const clientId = String(body.clientId || "");
+        if (!clientId) break;
+        const tracking = body.tracking as BlueprintOpsState["relationshipByClient"] extends
+          | Record<string, infer V>
+          | undefined
+          ? V
+          : never;
+        if (!ops.relationshipByClient) ops.relationshipByClient = {};
+        ops.relationshipByClient[clientId] = tracking;
+        appendAuditLog(ops, {
+          user: ops.activeRole,
+          role: ops.activeRole,
+          clientId,
+          action: "Updated Relationship Health KPIs & KRAs",
+          previousValue: "Previous reading",
+          updatedValue: `${tracking.sentiment} sentiment · ${tracking.stability}`,
+          source: "Health Framework",
+          approvalStatus: "System Logged",
+        });
+        break;
+      }
+      case "update_communication_kpis": {
+        const clientId = String(body.clientId || "");
+        if (!clientId) break;
+        const tracking = body.tracking as BlueprintOpsState["communicationByClient"] extends
+          | Record<string, infer V>
+          | undefined
+          ? V
+          : never;
+        if (!ops.communicationByClient) ops.communicationByClient = {};
+        ops.communicationByClient[clientId] = tracking;
+        appendAuditLog(ops, {
+          user: ops.activeRole,
+          role: ops.activeRole,
+          clientId,
+          action: "Updated Communication SLA & KRA counters",
+          previousValue: "Previous SLA counters",
+          updatedValue: `${tracking.queriesResolvedInSla}/${tracking.queriesTotal} SLA · ${tracking.followUpsOnTime}/${tracking.followUpsDue} follow-ups`,
+          source: "Health Framework",
+          approvalStatus: "System Logged",
+        });
+        break;
+      }
+      case "update_brand_regex": {
+        const clientId = String(body.clientId || "");
+        const pattern = String(body.pattern || "").trim();
+        if (!clientId || !pattern) break;
+        try {
+          new RegExp(pattern, "i");
+        } catch {
+          return NextResponse.json({ error: "Invalid regular expression syntax." }, { status: 400 });
+        }
+        if (!ops.brandRegexByClient) ops.brandRegexByClient = {};
+        const prev = ops.brandRegexByClient[clientId];
+        const nextVersionNum = prev?.version
+          ? Number(prev.version.replace(/[^0-9.]/g, "")) + 0.1
+          : 1.4;
+        const version = `v${nextVersionNum.toFixed(1)}`;
+        ops.brandRegexByClient[clientId] = {
+          pattern,
+          version,
+          updatedAt: new Date().toISOString().slice(0, 10),
+          source: "SAP Master Sheet (Live Edit)",
+        };
+        appendAuditLog(ops, {
+          user: ops.activeRole,
+          role: ops.activeRole,
+          clientId,
+          action: "Updated SAP branded-query exclusion regex",
+          previousValue: prev?.pattern ?? "Default SAP regex",
+          updatedValue: `${pattern} (${version})`,
+          source: "Forecasting Engine",
+          approvalStatus: "System Logged",
+        });
+        break;
+      }
+      case "update_kpi_targets": {
+        const clientId = String(body.clientId || "");
+        if (!clientId) break;
+        const toNullNum = (v: unknown): number | null => {
+          if (v === null || v === undefined || v === "") return null;
+          const n = Number(v);
+          return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+        };
+        if (!ops.kpiTargetsByClient) ops.kpiTargetsByClient = {};
+        const targets = {
+          nonBrandedClicks6mTarget: toNullNum(body.nonBrandedClicks6mTarget),
+          mozDa6mTarget: toNullNum(body.mozDa6mTarget),
+          ahrefsDr6mTarget: toNullNum(body.ahrefsDr6mTarget),
+          aiVisibilityScoreTarget: toNullNum(body.aiVisibilityScoreTarget),
+          aiCitationsTarget: toNullNum(body.aiCitationsTarget),
+          aioKeywordsTarget: toNullNum(body.aioKeywordsTarget),
+          llmReferrals6mTarget: toNullNum(body.llmReferrals6mTarget),
+          top20KeywordsTarget: toNullNum(body.top20KeywordsTarget),
+          updatedAt: new Date().toISOString().slice(0, 10),
+        };
+        ops.kpiTargetsByClient[clientId] = targets;
+        appendAuditLog(ops, {
+          user: ops.activeRole,
+          role: ops.activeRole,
+          clientId,
+          action: "Updated KPI forecast targets vs baseline",
+          previousValue: "Previous target profile",
+          updatedValue: `NB Clicks: ${targets.nonBrandedClicks6mTarget ?? "Auto"} · DA/DR: ${targets.mozDa6mTarget ?? "Auto"}/${targets.ahrefsDr6mTarget ?? "Auto"} · Top20: ${targets.top20KeywordsTarget ?? "Auto"}`,
+          source: "Forecasting Window",
+          approvalStatus: "System Logged",
+        });
         break;
       }
       default:

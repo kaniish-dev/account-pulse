@@ -17,12 +17,16 @@ import {
   Sparkles,
   Database,
   CheckCircle2,
-  Gauge,
+  Globe,
+  Pencil,
 } from "lucide-react";
-import type { AccountManager, Client, Evidence, MonthPoint, ServiceKey } from "@/lib/types";
+import type { AccountManager, Client, Currency, Evidence, MonthPoint, ServiceKey } from "@/lib/types";
 import { SERVICES, SERVICE_ORDER } from "@/lib/services";
 import { PITCH_HOURS, DEFAULT_PRICE } from "@/lib/serviceDefaults";
 import { parseWorkbook, buildHistory, type ParsedSheet } from "@/lib/sheet";
+import { normalizeDomain } from "@/lib/domains";
+import { ClientDrivePanel } from "./ClientDrivePanel";
+import { CompetitorDomainsInput } from "./CompetitorDomainsInput";
 import {
   AnimatedCheckmark,
   Magnetic,
@@ -61,41 +65,91 @@ function newRow(key: ServiceKey): SvcRow {
   return { key, contracted: 1, delivered: 1, pricePerUnit: DEFAULT_PRICE[key], expected: 1, evidence: "none" };
 }
 
-export function Onboarding({ managers }: { managers: AccountManager[] }) {
+function toSvcRow(s: Client["services"][number]): SvcRow {
+  return {
+    key: s.key,
+    contracted: s.contracted,
+    delivered: s.delivered,
+    pricePerUnit: s.pricePerUnit,
+    expected: s.expected,
+    evidence: s.evidence,
+  };
+}
+
+export function Onboarding({
+  managers,
+  initialClient,
+  existingClients = [],
+  canViewRetainer = true,
+  activeRole = "Founder",
+}: {
+  managers: AccountManager[];
+  initialClient?: Client;
+  existingClients?: { id: string; name: string; domain?: string }[];
+  canViewRetainer?: boolean;
+  activeRole?: string;
+}) {
   const router = useRouter();
+  const isEdit = Boolean(initialClient);
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [chipPop, setChipPop] = useState<string | null>(null);
 
   // Step 1
-  const [name, setName] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [accountManager, setAccountManager] = useState(managers[0]?.name ?? "");
-  const [retainer, setRetainer] = useState(250000);
-  const [plannedHours, setPlannedHours] = useState(40);
-  const [hoursUsed, setHoursUsed] = useState(0);
-  const [monthlyTarget, setMonthlyTarget] = useState(20000);
-  const [scope, setScope] = useState("");
+  const [name, setName] = useState(initialClient?.name ?? "");
+  const [domain, setDomain] = useState(initialClient?.domain ?? "");
+  const [competitors, setCompetitors] = useState<string[]>(initialClient?.competitors ?? []);
+  const [industry, setIndustry] = useState(
+    initialClient?.industry && initialClient.industry !== "—" ? initialClient.industry : ""
+  );
+  const [accountManager, setAccountManager] = useState(
+    initialClient?.accountManager ?? managers[0]?.name ?? ""
+  );
+  const [currency, setCurrency] = useState<Currency>(initialClient?.currency ?? "INR");
+  const [retainer, setRetainer] = useState(initialClient?.retainer ?? 250000);
+  const monthlyTarget = initialClient?.monthlyTarget ?? 0;
+  const [scope, setScope] = useState(initialClient?.scope ?? "");
   const relationship = 70;
   const communication = 70;
   const commercial = 70;
 
   // Steps 2 + 3
-  const [scopeRows, setScopeRows] = useState<SvcRow[]>([{ ...newRow("content"), contracted: 6, delivered: 6, expected: 6 }]);
-  const [addonRows, setAddonRows] = useState<SvcRow[]>([]);
+  const [scopeRows, setScopeRows] = useState<SvcRow[]>(() =>
+    initialClient
+      ? initialClient.services.filter((s) => !s.isAddOn).map(toSvcRow)
+      : [{ ...newRow("content"), contracted: 6, delivered: 6, expected: 6 }]
+  );
+  const [addonRows, setAddonRows] = useState<SvcRow[]>(() =>
+    initialClient ? initialClient.services.filter((s) => s.isAddOn).map(toSvcRow) : []
+  );
 
   // Step 4
-  const [history, setHistory] = useState<MonthPoint[]>([]);
-  const [sheetName, setSheetName] = useState<string | null>(null);
+  const [history, setHistory] = useState<MonthPoint[]>(initialClient?.history ?? []);
+  const [sheetName, setSheetName] = useState<string | null>(initialClient?.dataSources?.sheet ?? null);
+  const [driveFolderId, setDriveFolderId] = useState<string | null>(
+    initialClient?.dataSources?.driveFolderId ?? null
+  );
+  const [driveFolderUrl, setDriveFolderUrl] = useState<string | null>(
+    initialClient?.dataSources?.driveFolderUrl ?? null
+  );
+  const [sheetId, setSheetId] = useState<string | null>(
+    initialClient?.dataSources?.sheetId ?? null
+  );
+  const [sheetUrl, setSheetUrl] = useState<string | null>(
+    initialClient?.dataSources?.sheetUrl ?? null
+  );
   const [parsed, setParsed] = useState<ParsedSheet | null>(null);
   const [monthCol, setMonthCol] = useState<string>("");
   const [metricCol, setMetricCol] = useState<string>("");
-  const [ga4, setGa4] = useState("");
-  const [gsc, setGsc] = useState("");
-  const [ga4On, setGa4On] = useState(false);
-  const [gscOn, setGscOn] = useState(false);
+  const [ga4, setGa4] = useState(initialClient?.dataSources?.ga4 ?? "");
+  const [gsc, setGsc] = useState(initialClient?.dataSources?.gsc ?? "");
+  const [ga4On, setGa4On] = useState(Boolean(initialClient?.dataSources?.ga4));
+  const [gscOn, setGscOn] = useState(Boolean(initialClient?.dataSources?.gsc));
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const currencySymbol = currency === "USD" ? "$" : "₹";
+  const moneyLocale = currency === "USD" ? "en-US" : "en-IN";
 
   const previewHistory = parsed && monthCol && metricCol ? buildHistory(parsed.rows, monthCol, metricCol) : [];
 
@@ -104,15 +158,10 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
       managers.map((m) => ({
         value: m.name,
         label: m.name,
-        meta: `${m.freeHours}h free`,
+        meta: "Account Manager",
       })),
     [managers]
   );
-
-  // Dynamic micro-preview metrics for Step 1
-  const impliedHourlyRate = plannedHours > 0 ? Math.round(retainer / plannedHours) : 0;
-  const utilizationPct = plannedHours > 0 ? Math.round((hoursUsed / plannedHours) * 100) : 0;
-  const effectiveHourlyRate = hoursUsed > 0 ? Math.round(retainer / hoursUsed) : impliedHourlyRate;
 
   // Shared sliding pill for the 5-step onboarding track
   const { containerRef: stepperRef, setItemRef: setStepRef, rect: stepRect } = useSlidingIndicator<HTMLDivElement>(step);
@@ -142,31 +191,50 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
       ...scopeRows.map((r) => ({ ...r, isAddOn: false })),
       ...addonRows.map((r) => ({ ...r, isAddOn: true })),
     ];
+    const prevByKey = new Map(
+      (initialClient?.services ?? []).map((s) => [`${s.key}:${Boolean(s.isAddOn)}`, s])
+    );
+    const normalizedDomain = normalizeDomain(domain) || domain.trim().toLowerCase();
+
     return {
       name,
+      domain: normalizedDomain || undefined,
+      competitors,
       industry,
       accountManager,
-      currency: "INR",
+      currency,
       retainer,
-      plannedHours,
-      hoursUsed,
+      plannedHours: initialClient?.plannedHours ?? 0,
+      hoursUsed: initialClient?.hoursUsed ?? 0,
       monthlyTarget,
       scope,
-      manager: { relationship, communication, commercial },
-      services: rows.map((r) => ({
-        key: r.key,
-        contracted: Number(r.contracted),
-        delivered: Number(r.delivered),
-        expected: Math.max(Number(r.expected), Number(r.contracted)),
-        pricePerUnit: Number(r.pricePerUnit),
-        pitchHours: PITCH_HOURS[r.key],
-        evidence: r.evidence,
-        asks: 0,
-        isAddOn: r.isAddOn,
-      })),
+      manager: initialClient?.manager ?? { relationship, communication, commercial },
+      services: rows.map((r) => {
+        const prev = prevByKey.get(`${r.key}:${Boolean(r.isAddOn)}`);
+        return {
+          key: r.key,
+          contracted: Number(r.contracted),
+          delivered: Number(r.delivered),
+          expected: Math.max(Number(r.expected), Number(r.contracted)),
+          pricePerUnit: Number(r.pricePerUnit),
+          pitchHours: prev?.pitchHours ?? PITCH_HOURS[r.key],
+          evidence: r.evidence,
+          asks: prev?.asks ?? 0,
+          evidenceNote: prev?.evidenceNote,
+          isAddOn: r.isAddOn,
+        };
+      }),
       history,
-      requests: [],
-      dataSources: { ga4: ga4On ? ga4 : null, gsc: gscOn ? gsc : null, sheet: sheetName },
+      requests: initialClient?.requests ?? [],
+      dataSources: {
+        ga4: ga4On ? ga4 : null,
+        gsc: gscOn ? gsc : null,
+        sheet: sheetName,
+        driveFolderId,
+        driveFolderUrl,
+        sheetId,
+        sheetUrl,
+      },
     };
   }
 
@@ -179,14 +247,16 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/clients", {
-        method: "POST",
+      const endpoint = isEdit && initialClient ? `/api/clients/${initialClient.id}` : "/api/clients";
+      const res = await fetch(endpoint, {
+        method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toClient()),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not create the client.");
+      if (!res.ok) throw new Error(data.error ?? "Could not save the client.");
       router.push(`/clients/${data.client.id}`);
+      router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
       setBusy(false);
@@ -226,6 +296,54 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
 
   return (
     <div className="animate-fade-in pb-16">
+      {/* Mode / Project Switcher Bar */}
+      {existingClients.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-paper-border bg-paper-soft px-4 py-3">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-paper-border bg-white text-ink">
+              {isEdit ? <Pencil size={12} /> : <Plus size={13} />}
+            </span>
+            <div>
+              <span className="font-semibold text-ink">
+                {isEdit && initialClient ? `Editing project: ${initialClient.name}` : "Adding a new client"}
+              </span>
+              <span className="ml-2 hidden text-ink-faint sm:inline">
+                {isEdit
+                  ? "Update any project detail, competitor, scope, or data source."
+                  : "Or select an existing client to update its project details."}
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {isEdit && (
+              <button
+                type="button"
+                onClick={() => router.push("/onboarding")}
+                className="btn-ghost px-3 py-1.5 text-xs"
+              >
+                + New client
+              </button>
+            )}
+            <select
+              aria-label="Edit existing project"
+              value={initialClient?.id ?? ""}
+              onChange={(e) => {
+                const id = e.target.value;
+                router.push(id ? `/onboarding?edit=${encodeURIComponent(id)}` : "/onboarding");
+              }}
+              className="inp w-auto py-1.5 pl-3 pr-8 text-xs font-medium"
+            >
+              <option value="">Edit existing project…</option>
+              {existingClients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}{c.domain ? ` (${c.domain})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
       {/* Interactive Tactile 5-Step Progress Track */}
       <div className="mb-8 rounded-2xl border border-paper-border bg-white p-3.5 sm:p-4">
         <div className="mb-2.5 flex items-center justify-between px-1">
@@ -334,6 +452,21 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
                 />
               </Field>
 
+              <Field label="Primary domain">
+                <div className="relative">
+                  <Globe
+                    size={14}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint"
+                  />
+                  <input
+                    className="inp pl-9 font-mono text-xs"
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                    placeholder="e.g. harbourdental.com"
+                  />
+                </div>
+              </Field>
+
               <div>
                 <Field label="Industry">
                   <input
@@ -375,93 +508,45 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
                 />
               </Field>
 
-              <Field label="Monthly retainer (₹)">
-                <NumericStepperField
-                  value={retainer}
-                  onChange={setRetainer}
-                  step={10000}
-                  min={0}
-                  prefix="₹"
-                  suffix="/mo"
-                />
-              </Field>
-
-              <Field label="Planned hours / month">
-                <NumericStepperField
-                  value={plannedHours}
-                  onChange={setPlannedHours}
-                  step={5}
-                  min={1}
-                  suffix="hrs"
-                />
-              </Field>
-
-              <Field label="Hours used this month">
-                <NumericStepperField
-                  value={hoursUsed}
-                  onChange={setHoursUsed}
-                  step={2}
-                  min={0}
-                  suffix="hrs"
-                />
-              </Field>
-
-              <div className="sm:col-span-2">
-                <Field label="Monthly organic-clicks target">
-                  <NumericStepperField
-                    value={monthlyTarget}
-                    onChange={setMonthlyTarget}
-                    step={1000}
-                    min={0}
-                    suffix="clicks/mo"
-                  />
-                </Field>
-              </div>
-            </div>
-
-            {/* Live subtle micro-preview bar */}
-            <div className="mt-6 rounded-xl border border-paper-border bg-paper-soft p-4">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-2">
-                  <Gauge size={15} className="text-ink" />
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ink">
-                    Live unit economics preview
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-4 font-mono text-xs">
-                  <span>
-                    <span className="text-ink-faint">Implied rate </span>
-                    <strong className="font-bold text-ink">₹{impliedHourlyRate.toLocaleString("en-IN")}/hr</strong>
-                  </span>
-                  <span className="text-paper-border">|</span>
-                  <span>
-                    <span className="text-ink-faint">Effective rate </span>
-                    <strong className="font-bold text-ink">₹{effectiveHourlyRate.toLocaleString("en-IN")}/hr</strong>
-                  </span>
-                  <span className="text-paper-border">|</span>
-                  <span>
-                    <span className="text-ink-faint">Used </span>
-                    <strong
+              <div className="block">
+                <span className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  Billing currency
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["INR", "USD"] as Currency[]).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setCurrency(c)}
                       className={clsx(
-                        "rounded px-1.5 py-0.5 font-bold",
-                        utilizationPct > 100
-                          ? "bg-ink text-white"
-                          : utilizationPct >= 80
-                            ? "border border-ink bg-white text-ink"
-                            : "text-ink"
+                        "rounded-xl border px-3 py-2.5 font-mono text-xs font-semibold transition-all duration-200",
+                        currency === c
+                          ? "border-ink bg-ink text-white shadow-tactile-xs"
+                          : "border-paper-border bg-paper-soft text-ink-muted hover:border-ink hover:text-ink"
                       )}
                     >
-                      {utilizationPct}%
-                    </strong>
-                  </span>
+                      {c === "INR" ? "INR (₹)" : "USD ($)"}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-paper-line">
-                <div
-                  className="h-full rounded-full bg-ink transition-all duration-300 ease-spring"
-                  style={{ width: `${Math.min(100, Math.max(4, utilizationPct))}%` }}
-                />
-              </div>
+
+              <Field label={`Monthly retainer (${currencySymbol})`}>
+                {canViewRetainer ? (
+                  <NumericStepperField
+                    value={retainer}
+                    onChange={setRetainer}
+                    step={currency === "USD" ? 500 : 10000}
+                    min={0}
+                    prefix={currencySymbol}
+                    suffix="/mo"
+                  />
+                ) : (
+                  <div className="rounded-xl border border-paper-border bg-paper-soft px-3.5 py-2.5 font-mono text-xs text-ink-muted">
+                    Restricted ({activeRole})
+                  </div>
+                )}
+              </Field>
             </div>
 
             <div className="mt-5">
@@ -474,6 +559,28 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
                   placeholder="One crisp line on what the retainer covers."
                 />
               </Field>
+            </div>
+          </div>
+
+          {/* Domain's Competitors Card */}
+          <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-paper-line pb-4">
+              <div>
+                <div className="kicker">02 // Domain &amp; Competitors</div>
+                <h3 className="mt-1 text-lg font-bold tracking-[-0.03em] text-ink">
+                  Domain&apos;s competitor domains
+                </h3>
+              </div>
+              <span className="rounded-lg border border-paper-border bg-paper-soft px-2.5 py-1 font-mono text-[11px] font-medium text-ink-muted">
+                Unlimited · Optional
+              </span>
+            </div>
+            <div className="mt-5">
+              <CompetitorDomainsInput
+                competitors={competitors}
+                onChange={setCompetitors}
+                clientDomain={domain}
+              />
             </div>
           </div>
 
@@ -515,6 +622,27 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
       {/* Step 3: Data Sources */}
       {step === 3 && (
         <div key="step-3" className="animate-fade-in space-y-6">
+          <ClientDrivePanel
+            clientId={initialClient?.id}
+            clientName={name}
+            clientDomain={domain}
+            returnPath={initialClient ? `/onboarding?edit=${initialClient.id}` : "/onboarding"}
+            value={{
+              driveFolderId,
+              driveFolderUrl,
+              sheet: sheetName,
+              sheetId,
+              sheetUrl,
+            }}
+            onChange={(next) => {
+              setDriveFolderId(next.driveFolderId);
+              setDriveFolderUrl(next.driveFolderUrl);
+              setSheetName(next.sheet);
+              setSheetId(next.sheetId);
+              setSheetUrl(next.sheetUrl);
+            }}
+          />
+
           <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-8">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-paper-border bg-paper-soft">
@@ -606,26 +734,58 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
         </div>
       )}
 
-      {/* Step 4: Review & Create */}
+      {/* Step 4: Review & Create / Save */}
       {step === 4 && (
         <div key="step-4" className="animate-fade-in rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-8">
           <div className="border-b border-paper-line pb-4">
             <div className="kicker">06 // Final Check</div>
-            <h3 className="mt-1 text-lg font-bold tracking-[-0.03em] text-ink">Review &amp; create</h3>
+            <h3 className="mt-1 text-lg font-bold tracking-[-0.03em] text-ink">
+              {isEdit ? "Review & save project details" : "Review & create"}
+            </h3>
           </div>
           <dl className="mt-5 grid gap-x-8 gap-y-2.5 text-sm sm:grid-cols-2">
             <Row k="Client" v={name || "—"} />
+            <Row k="Primary domain" v={normalizeDomain(domain) || domain.trim() || "—"} mono />
             <Row k="Industry" v={industry || "—"} />
             <Row k="Account manager" v={accountManager} />
-            <Row k="Retainer" v={`₹${retainer.toLocaleString("en-IN")}/mo`} mono />
-            <Row k="Planned hours" v={`${plannedHours} hrs/mo (₹${impliedHourlyRate.toLocaleString("en-IN")}/hr)`} mono />
-            <Row k="Monthly target" v={`${monthlyTarget.toLocaleString()} clicks`} mono />
+            <Row
+              k="Retainer"
+              v={
+                canViewRetainer
+                  ? `${currencySymbol}${retainer.toLocaleString(moneyLocale)}/mo (${currency})`
+                  : `Restricted (${activeRole})`
+              }
+              mono
+            />
+            <Row
+              k="KPI Targets"
+              v="Managed in Forecasting tab"
+              mono
+            />
+            <Row k="Competitors" v={competitors.length ? `${competitors.length} added` : "none yet"} mono />
             <Row k="Scope services" v={`${scopeRows.length}`} mono />
             <Row k="Add-ons" v={`${addonRows.length}`} mono />
             <Row k="KPI history" v={history.length ? `${history.length} months` : "none yet"} mono />
+            <Row k="Drive folder" v={driveFolderId ? driveFolderId : "not linked"} mono />
+            <Row k="Master SEP sheet" v={sheetName || (sheetId ? sheetId : "not linked")} mono />
             <Row k="GA4" v={ga4On ? ga4 : "not connected"} mono />
             <Row k="GSC" v={gscOn ? gsc : "not connected"} mono />
           </dl>
+          {competitors.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+                Competitors:
+              </span>
+              {competitors.map((c) => (
+                <span
+                  key={c}
+                  className="rounded-lg border border-paper-border bg-paper-soft px-2 py-0.5 font-mono text-[11px] font-medium text-ink"
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+          )}
           {history.length > 0 && history.length < 13 && (
             <div className="mt-5 rounded-xl border border-ink/20 bg-paper-soft px-4 py-3 text-xs text-ink-muted">
               Less than a year of history — health and action will work, but the forecast will say it needs more data.
@@ -650,12 +810,14 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-ink opacity-40" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-ink" />
               </span>
-              <span className="font-semibold">Draft:</span>
+              <span className="font-semibold">{isEdit ? "Editing:" : "Draft:"}</span>
               <span className="max-w-[120px] truncate font-bold sm:max-w-[140px]">{name.trim() || "New client"}</span>
               <span className="text-ink-faint">•</span>
-              <span className="tnum shrink-0">₹{retainer.toLocaleString("en-IN")}/mo</span>
-              <span className="hidden text-ink-faint sm:inline">•</span>
-              <span className="hidden tnum sm:inline">{plannedHours} hrs</span>
+              <span className="tnum shrink-0">
+                {canViewRetainer
+                  ? `${currencySymbol}${retainer.toLocaleString(moneyLocale)}/mo`
+                  : "Targets in Forecasting"}
+              </span>
             </div>
           </div>
 
@@ -667,7 +829,15 @@ export function Onboarding({ managers }: { managers: AccountManager[] }) {
               </button>
             ) : (
               <button type="button" onClick={submit} disabled={busy} className="group btn-primary w-full justify-center disabled:opacity-50 sm:w-auto">
-                <span>{busy ? "Creating…" : "Create client"}</span>
+                <span>
+                  {isEdit
+                    ? busy
+                      ? "Saving…"
+                      : "Save project details"
+                    : busy
+                      ? "Creating…"
+                      : "Create client"}
+                </span>
                 <ArrowRight size={16} className="arrow-bounce" />
               </button>
             )}

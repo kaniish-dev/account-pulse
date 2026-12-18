@@ -28,15 +28,28 @@ export function deliveryScore(client: Client): number {
   return Math.round(r * 100);
 }
 
-export function computeHealth(client: Client, forecast?: ForecastResult): HealthResult {
+export function computeHealth(
+  client: Client,
+  forecast?: ForecastResult,
+  scopeDeliveryPct?: number | null
+): HealthResult {
   // No history yet (just onboarded) → performance is a missing input, not a zero.
   const perf = client.history.length > 0 ? performanceScore(client, forecast) : null;
-  const del = deliveryScore(client);
+  const hasScopeDelivery = scopeDeliveryPct !== undefined && scopeDeliveryPct !== null;
+  const del = hasScopeDelivery
+    ? Math.round(Math.max(0, Math.min(100, scopeDeliveryPct)))
+    : deliveryScore(client);
 
   const defs: { key: string; label: string; weight: number; score: number | null; note?: string }[] = [
     { key: "performance", label: "Performance", weight: 30, score: perf, note: "Clicks vs target, last 3 months" },
     { key: "relationship", label: "Relationship", weight: 25, score: client.manager.relationship, note: "Account-manager reading" },
-    { key: "delivery", label: "Delivery", weight: 20, score: del, note: "Delivered vs contracted" },
+    {
+      key: "delivery",
+      label: "Delivery",
+      weight: 20,
+      score: del,
+      note: hasScopeDelivery ? "Monthly Scope deliverables completed" : "Delivered vs contracted",
+    },
     { key: "communication", label: "Communication", weight: 15, score: client.manager.communication, note: "Account-manager reading" },
     { key: "commercial", label: "Commercial", weight: 10, score: client.manager.commercial, note: "Account-manager reading" },
   ];

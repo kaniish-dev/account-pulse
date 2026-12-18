@@ -1,440 +1,664 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { ArrowUpRight, Check, Copy, Sparkles } from "lucide-react";
-import type { Client, Opportunity, ServiceKey } from "@/lib/types";
-import { SERVICES, SERVICE_ORDER } from "@/lib/services";
-import { formatINR } from "@/lib/money";
-import { StatTile, Tag } from "./ui";
+import {
+  ArrowUpRight,
+  Copy,
+  Check,
+  Plus,
+  Search,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Globe,
+  ShieldAlert,
+} from "lucide-react";
+import type { Band, Opportunity } from "@/lib/types";
+import type { ClientAuthoritySnapshot, CompetitorBenchmark } from "@/lib/opsTypes";
+import { HealthChip, StatTile } from "./ui";
 
-type OppFilter = "all" | "eligible" | "scheduled" | "blocked";
+interface ClientMeta {
+  id: string;
+  name: string;
+  industry: string;
+  accountManager: string;
+  domain: string;
+  configuredCompetitors: string[];
+}
 
 export function OpportunitiesView({
-  opportunities,
-  scheduledKeys,
+  all,
+  scheduled,
+  unscheduled,
+  avgReadyLiftPct,
+  avgExpectedLiftPct,
+  bands,
   clients,
-  totalEvUsd,
-  scheduledEvUsd,
-  eligibleCount,
-  scheduledCount,
-  blockedCount,
+  competitorsByClient,
+  authorityByClient,
 }: {
-  opportunities: Opportunity[];
-  scheduledKeys: string[];
-  clients: Client[];
-  totalEvUsd: number;
-  scheduledEvUsd: number;
-  eligibleCount: number;
-  scheduledCount: number;
-  blockedCount: number;
+  all: Opportunity[];
+  scheduled: Opportunity[];
+  unscheduled: Opportunity[];
+  avgReadyLiftPct: number;
+  avgExpectedLiftPct: number;
+  bands: Record<string, Band>;
+  clients: ClientMeta[];
+  competitorsByClient: Record<string, CompetitorBenchmark[]>;
+  authorityByClient: Record<string, ClientAuthoritySnapshot>;
 }) {
-  const [filter, setFilter] = useState<OppFilter>("all");
-  const [selectedKey, setSelectedKey] = useState<string | null>(
-    opportunities[0] ? `${opportunities[0].clientId}:${opportunities[0].service}` : null
+  const router = useRouter();
+  const [kindFilter, setKindFilter] = useState<"all" | "Upsell" | "Cross-Sell">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "ready" | "deferred">("all");
+  const [clientFilter, setClientFilter] = useState<string>("all");
+  const [q, setQ] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Competitor analyzer client selection + inline add state
+  const [selectedCompClient, setSelectedCompClient] = useState<string>(
+    clients[0]?.id ?? "abcoffee"
   );
-  const [outcomeByKey, setOutcomeByKey] = useState<Record<string, string>>({});
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [compDomain, setCompDomain] = useState("");
+  const [compDr, setCompDr] = useState("");
+  const [compTraffic, setCompTraffic] = useState("");
+  const [compRefDomains, setCompRefDomains] = useState("");
+  const [compVisPct, setCompVisPct] = useState("");
+  const [savingComp, setSavingComp] = useState(false);
+  const [compFeedback, setCompFeedback] = useState<string | null>(null);
 
-  const scheduledSet = useMemo(() => new Set(scheduledKeys), [scheduledKeys]);
-
-  const toggle = (k: OppFilter) => setFilter((prev) => (prev === k ? "all" : k));
+  const upsellCount = useMemo(
+    () => all.filter((o) => o.opportunityKind === "Upsell").length,
+    [all]
+  );
+  const crossSellCount = useMemo(
+    () => all.filter((o) => o.opportunityKind === "Cross-Sell").length,
+    [all]
+  );
+  const compBackedCount = useMemo(
+    () => all.filter((o) => o.competitorSignals.length > 0).length,
+    [all]
+  );
 
   const filtered = useMemo(() => {
-    return opportunities.filter((o) => {
-      const k = o.clientId + o.service;
-      if (filter === "eligible") return !o.blocked;
-      if (filter === "scheduled") return scheduledSet.has(k);
-      if (filter === "blocked") return o.blocked;
+    return all.filter((o) => {
+      if (kindFilter !== "all" && o.opportunityKind !== kindFilter) return false;
+      if (statusFilter === "ready" && o.blocked) return false;
+      if (statusFilter === "deferred" && !o.blocked) return false;
+      if (clientFilter !== "all" && o.clientId !== clientFilter) return false;
+      if (q.trim()) {
+        const needle = q.trim().toLowerCase();
+        const hay = [
+          o.clientName,
+          o.serviceLabel,
+          o.currentState,
+          o.recommendedPlan,
+          o.performanceTrigger,
+          ...o.competitorSignals,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
       return true;
     });
-  }, [opportunities, filter, scheduledSet]);
+  }, [all, kindFilter, statusFilter, clientFilter, q]);
 
-  const selectedOpp = useMemo(
-    () =>
-      opportunities.find((o) => `${o.clientId}:${o.service}` === selectedKey) ??
-      filtered[0] ??
-      null,
-    [opportunities, selectedKey, filtered]
-  );
+  const activeClientIdForComp =
+    clientFilter !== "all" ? clientFilter : selectedCompClient;
+  const activeClientMeta =
+    clients.find((c) => c.id === activeClientIdForComp) ?? clients[0];
+  const activeBenchmarks = competitorsByClient[activeCompId(activeClientIdForComp)] ?? [];
+  const activeAuthority = authorityByClient[activeClientIdForComp] ?? null;
 
-  function statusBadge(o: Opportunity): { label: string; cls: string } {
-    const key = `${o.clientId}:${o.service}`;
-    if (outcomeByKey[key] === "accepted") return { label: "Pitch Accepted", cls: "chip-green" };
-    if (outcomeByKey[key] === "pending") return { label: "Pitch Sent", cls: "chip-amber" };
-    if (outcomeByKey[key] === "declined") return { label: "Declined", cls: "chip-red" };
-    if (scheduledSet.has(o.clientId + o.service)) return { label: "Scheduled", cls: "chip-green" };
-    if (!o.blocked) return { label: "Ready · AM at capacity", cls: "chip-amber" };
-    return { label: o.blockReason ?? "Blocked", cls: "chip-red" };
+  function activeCompId(id: string) {
+    return id;
   }
 
-  function buildPitchCopy(o: Opportunity): string {
-    const priceInr = formatINR(o.monthlyPrice, o.currency);
-    return `Hi ${o.clientName} team,\n\nBased on recent account performance (${o.acceptanceReasons.join("; ") || "organic & AI search opportunity"}), we recommend adding ${o.gapUnits} unit(s) of ${o.serviceLabel} (${priceInr}/mo).\n\nEstimated monthly expected value: ${formatINR(o.expectedValue, o.currency)}/mo.\nLet's review this in our next weekly sync so we can slot it into this month's execution scope.`;
+  function handleCopyPitch(o: Opportunity) {
+    const key = `${o.clientId}-${o.service}`;
+    const lines = [
+      `${o.clientName} — ${o.opportunityKind}: ${o.serviceLabel}`,
+      `Current state: ${o.currentState}`,
+      `Recommended plan: ${o.recommendedPlan}`,
+      `Performance trigger: ${o.performanceTrigger}`,
+      ...(o.competitorSignals.length > 0
+        ? [`Competitor gap: ${o.competitorSignals.join(" | ")}`]
+        : []),
+      `Proposed expansion: +${o.retainerLiftPct}% vs current retainer (Expected lift: +${o.expectedLiftPct}%)`,
+    ];
+    navigator.clipboard?.writeText(lines.join("\n"));
+    setCopiedId(key);
+    setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 2000);
   }
 
-  async function recordOutcome(o: Opportunity, result: "accepted" | "pending" | "declined") {
-    const key = `${o.clientId}:${o.service}`;
-    setSavingKey(key);
+  async function handleAddCompetitor(e: React.FormEvent) {
+    e.preventDefault();
+    if (!compDomain.trim()) return;
+    setSavingComp(true);
+    setCompFeedback(null);
     try {
-      await fetch("/api/outcomes", {
+      const res = await fetch("/api/blueprint", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          clientId: o.clientId,
-          clientName: o.clientName,
-          action: `Upsell Pitch: ${o.serviceLabel} (+${o.gapUnits} unit)`,
-          result,
-          note: `${formatINR(o.monthlyPrice, o.currency)}/mo · EV ${formatINR(o.expectedValue, o.currency)}`,
+          action: "add_competitor",
+          clientId: activeClientIdForComp,
+          domain: compDomain.trim(),
+          dr: compDr ? Number(compDr) : null,
+          estOrganicTraffic: compTraffic ? Number(compTraffic) : null,
+          referringDomains: compRefDomains ? Number(compRefDomains) : null,
+          visibilityChangePct: compVisPct ? Number(compVisPct) : null,
         }),
       });
-      setOutcomeByKey((prev) => ({ ...prev, [key]: result }));
+      if (!res.ok) throw new Error("Failed to save competitor benchmark");
+      setCompDomain("");
+      setCompDr("");
+      setCompTraffic("");
+      setCompRefDomains("");
+      setCompVisPct("");
+      setCompFeedback(`Added ${compDomain.trim()} benchmark and refreshed opportunity triggers.`);
+      router.refresh();
+    } catch (err) {
+      setCompFeedback(err instanceof Error ? err.message : "Could not add competitor");
     } finally {
-      setSavingKey(null);
+      setSavingComp(false);
     }
   }
 
   return (
     <div className="space-y-7">
-      {/* Clickable Summary KPI Tabs */}
+      {/* Top KPI Row */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatTile
-          label="Identified / mo"
-          value={formatINR(totalEvUsd, "USD")}
-          sub={`${eligibleCount} eligible gaps`}
-          active={filter === "eligible"}
-          onClick={() => toggle("eligible")}
-        />
-        <StatTile
-          label="Scheduled / mo"
-          value={formatINR(scheduledEvUsd, "USD")}
-          sub={`${scheduledCount} fit AM hours`}
+          label="Avg ready expansion"
+          value={`+${avgReadyLiftPct}% of retainer`}
+          sub={`Expected +${avgExpectedLiftPct}% lift · ${scheduled.length} ready plans`}
           emphasis
-          active={filter === "scheduled"}
-          onClick={() => toggle("scheduled")}
         />
         <StatTile
-          label="Blocked"
-          value={`${blockedCount}`}
-          sub="Red or delivery-gap"
-          active={filter === "blocked"}
-          onClick={() => toggle("blocked")}
+          label="Upsell vs Cross-Sell"
+          value={`${upsellCount} / ${crossSellCount}`}
+          sub={`${upsellCount} Upsells · ${crossSellCount} Cross-sells`}
         />
         <StatTile
-          label="Total gaps"
-          value={`${opportunities.length}`}
-          sub={`Across ${clients.length} accounts`}
-          active={filter === "all"}
-          onClick={() => setFilter("all")}
+          label="Competitor-backed"
+          value={`${compBackedCount}`}
+          sub="Backed by DR / traffic / gap benchmarks"
+        />
+        <StatTile
+          label="Deferred watch"
+          value={`${unscheduled.length}`}
+          sub="Held until performance or scope stabilizes"
         />
       </div>
 
-      {/* Main Split: Clickable Ranked Table + Interactive Pitch Action Workbench */}
-      <div className="grid gap-6 lg:grid-cols-[1.45fr_1fr]">
-        <div className="card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
-            <div>
-              <h3 className="text-base font-bold tracking-[-0.02em]">
-                Ranked opportunities ({filtered.length})
-              </h3>
-              <p className="mt-0.5 text-xs text-ink-faint">
-                Click any opportunity row to inspect reasons, copy pitch, or log decision.
-              </p>
-            </div>
-            {filter !== "all" && (
-              <button
-                type="button"
-                onClick={() => setFilter("all")}
-                className="rounded-lg border border-paper-border bg-paper-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-ink hover:border-ink"
-              >
-                Show All ({opportunities.length}) ×
-              </button>
-            )}
-          </div>
-          <div className="hairline" />
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-paper-line text-left font-mono text-[11px] uppercase tracking-wider text-ink-faint">
-                  <th className="px-4 py-2.5 font-semibold sm:px-5">Client / service</th>
-                  <th className="py-2.5 pr-3 font-semibold tnum sm:pr-4">Price/mo</th>
-                  <th className="py-2.5 pr-3 font-semibold tnum sm:pr-4">EV/mo</th>
-                  <th className="py-2.5 pr-3 font-semibold tnum sm:pr-4">EV/hr</th>
-                  <th className="px-4 py-2.5 font-semibold sm:px-5">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-paper-line">
-                {filtered.map((o) => {
-                  const st = statusBadge(o);
-                  const rowKey = `${o.clientId}:${o.service}`;
-                  const active = selectedOpp && `${selectedOpp.clientId}:${selectedOpp.service}` === rowKey;
-                  return (
-                    <tr
-                      key={rowKey}
-                      onClick={() => setSelectedKey(rowKey)}
-                      className={clsx(
-                        "cursor-pointer transition-colors hover:bg-paper-soft",
-                        active && "bg-paper-soft ring-1 ring-inset ring-ink/15"
-                      )}
-                    >
-                      <td className="px-5 py-3">
-                        <div className="flex items-center gap-2 font-medium text-ink">
-                          {active && <span className="h-2 w-2 rounded-full bg-ink" />}
-                          {o.clientName}
-                        </div>
-                        <div className="text-xs text-ink-faint">
-                          {o.serviceLabel} · {o.gapUnits} unit(s) · {o.accountManager}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4 tnum">{formatINR(o.monthlyPrice, o.currency)}</td>
-                      <td className="py-3 pr-4 tnum font-semibold">
-                        {formatINR(o.expectedValue, o.currency)}
-                      </td>
-                      <td className="py-3 pr-4 tnum text-ink-faint">
-                        {formatINR(o.evPerHour, o.currency)}/h
-                      </td>
-                      <td className="px-5 py-3">
-                        <span className={st.cls}>{st.label}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-5 py-10 text-center text-sm text-ink-faint">
-                      No matching opportunities in this filter.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Selected Opportunity Pitch & Action Panel */}
-        <div className="card card-pad flex flex-col justify-between">
-          {selectedOpp ? (
-            <div className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="kicker">Opportunity Action Workbench</div>
-                  <span className={statusBadge(selectedOpp).cls}>
-                    {statusBadge(selectedOpp).label}
-                  </span>
-                </div>
-                <h3 className="mt-1 text-lg font-bold tracking-[-0.02em] text-ink">
-                  {selectedOpp.clientName} — {selectedOpp.serviceLabel}
-                </h3>
-                <p className="mt-0.5 text-xs text-ink-faint">
-                  Owner: {selectedOpp.accountManager} · Gap: +{selectedOpp.gapUnits} unit(s) · {selectedOpp.pitchHours}h AM effort
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-paper-border bg-paper-soft p-3 font-mono text-xs">
-                <div>
-                  <div className="text-[10px] text-ink-faint">ADD-ON PRICE</div>
-                  <div className="font-bold text-ink tnum">
-                    {formatINR(selectedOpp.monthlyPrice, selectedOpp.currency)}/mo
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-ink-faint">EXPECTED VALUE</div>
-                  <div className="font-bold text-[#16A34A] tnum">
-                    {formatINR(selectedOpp.expectedValue, selectedOpp.currency)}/mo
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <div className="kicker">Supporting Evidence &amp; Reasoning</div>
-                <ul className="mt-2 space-y-1.5 text-xs text-ink-soft">
-                  {selectedOpp.blocked && selectedOpp.blockReason && (
-                    <li className="rounded-lg border border-[#DC2626]/25 bg-[#FEE2E2] px-3 py-2 text-[#DC2626]">
-                      <strong>Guardrail active:</strong> {selectedOpp.blockReason}
-                    </li>
+      {/* Filters */}
+      <div className="card p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-xl border border-paper-border bg-paper-soft p-1">
+              {(["all", "Upsell", "Cross-Sell"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setKindFilter(k)}
+                  className={clsx(
+                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                    kindFilter === k
+                      ? "bg-white text-ink shadow-tactile-xs"
+                      : "text-ink-muted hover:text-ink"
                   )}
-                  {selectedOpp.acceptanceReasons.map((r, i) => (
-                    <li key={i} className="rounded-lg border border-paper-border bg-white px-3 py-2">
-                      • {r}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className="kicker">Client Pitch Draft</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const k = `${selectedOpp.clientId}:${selectedOpp.service}`;
-                      navigator.clipboard?.writeText(buildPitchCopy(selectedOpp));
-                      setCopiedKey(k);
-                      setTimeout(() => setCopiedKey(null), 2000);
-                    }}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-ink hover:underline"
-                  >
-                    {copiedKey === `${selectedOpp.clientId}:${selectedOpp.service}` ? (
-                      <>
-                        <Check size={12} /> Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={12} /> Copy pitch
-                      </>
-                    )}
-                  </button>
-                </div>
-                <textarea
-                  readOnly
-                  rows={5}
-                  value={buildPitchCopy(selectedOpp)}
-                  className="inp font-sans text-xs leading-relaxed text-ink-soft"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
-                <button
-                  type="button"
-                  disabled={savingKey === `${selectedOpp.clientId}:${selectedOpp.service}`}
-                  onClick={() => recordOutcome(selectedOpp, "pending")}
-                  className="btn-ghost py-2 text-xs"
                 >
-                  Mark Pitch Sent
+                  {k === "all" ? "All types" : k}
                 </button>
-                <button
-                  type="button"
-                  disabled={savingKey === `${selectedOpp.clientId}:${selectedOpp.service}`}
-                  onClick={() => recordOutcome(selectedOpp, "accepted")}
-                  className="btn-primary py-2 text-xs"
-                >
-                  <Sparkles size={12} /> Accepted
-                </button>
-                <button
-                  type="button"
-                  disabled={savingKey === `${selectedOpp.clientId}:${selectedOpp.service}`}
-                  onClick={() => recordOutcome(selectedOpp, "declined")}
-                  className="btn-ghost py-2 text-xs text-[#DC2626]"
-                >
-                  Declined
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper-line pt-3 font-mono text-[11px]">
-                <Link
-                  href={`/scope?client=${selectedOpp.clientId}`}
-                  className="inline-flex items-center gap-1 font-semibold text-ink hover:underline"
-                >
-                  Add to Client Scope <ArrowUpRight size={12} />
-                </Link>
-                <Link
-                  href={`/clients/${selectedOpp.clientId}`}
-                  className="inline-flex items-center gap-1 text-ink-soft hover:text-ink hover:underline"
-                >
-                  Open Account Detail <ArrowUpRight size={12} />
-                </Link>
-              </div>
+              ))}
             </div>
-          ) : (
-            <div className="py-12 text-center text-sm text-ink-faint">
-              Select any opportunity row to view pitch actions.
+
+            <div className="flex rounded-xl border border-paper-border bg-paper-soft p-1">
+              {(
+                [
+                  { id: "all", label: "All readiness" },
+                  { id: "ready", label: "Ready to pitch" },
+                  { id: "deferred", label: "Deferred" },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStatusFilter(s.id)}
+                  className={clsx(
+                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                    statusFilter === s.id
+                      ? "bg-white text-ink shadow-tactile-xs"
+                      : "text-ink-muted hover:text-ink"
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
             </div>
-          )}
+
+            <select
+              value={clientFilter}
+              onChange={(e) => {
+                setClientFilter(e.target.value);
+                if (e.target.value !== "all") {
+                  setSelectedCompClient(e.target.value);
+                }
+              }}
+              className="inp py-1.5 text-xs"
+            >
+              <option value="all">All clients ({clients.length})</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="relative w-full lg:w-64">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint"
+            />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search plan, gap, or client"
+              className="inp py-1.5 pl-8 pr-3 text-xs"
+            />
+          </div>
         </div>
       </div>
 
-      {/* Clickable Service Map Matrix */}
-      <div className="card card-pad">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Opportunities List */}
+      <div className="space-y-4">
+        {filtered.length === 0 ? (
+          <div className="card p-10 text-center text-sm text-ink-faint">
+            No upsell or cross-sell plans match the selected filters.
+          </div>
+        ) : (
+          filtered.map((o) => {
+            const key = `${o.clientId}-${o.service}`;
+            const band = bands[o.clientId] ?? "green";
+            const isCopied = copiedId === key;
+
+            return (
+              <div
+                key={key}
+                className={clsx(
+                  "card p-5 transition-shadow hover:shadow-tactile-sm",
+                  o.blocked && "opacity-80 bg-paper-soft"
+                )}
+              >
+                {/* Header */}
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={clsx(
+                          "rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider",
+                          o.opportunityKind === "Upsell"
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-purple-100 text-purple-800"
+                        )}
+                      >
+                        {o.opportunityKind}
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-ink-faint">
+                        Priority {o.priorityScore}/100
+                      </span>
+                      <HealthChip band={band} />
+                      {o.blocked ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
+                          <ShieldAlert size={11} /> Deferred
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
+                          Ready to pitch
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <h3 className="text-base font-bold tracking-tight text-ink">
+                        {o.serviceLabel}
+                      </h3>
+                      <span className="text-xs text-ink-faint">for</span>
+                      <Link
+                        href={`/clients/${o.clientId}`}
+                        className="inline-flex items-center gap-1 text-sm font-semibold text-ink hover:underline"
+                      >
+                        {o.clientName}
+                        <ArrowUpRight size={13} />
+                      </Link>
+                      <span className="text-xs text-ink-faint">
+                        · AM: {o.accountManager}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="tnum text-lg font-bold text-ink">
+                      +{o.retainerLiftPct}% vs retainer
+                    </div>
+                    <div className="tnum font-mono text-[11px] text-ink-faint">
+                      Expected lift: +{o.expectedLiftPct}% vs retainer
+                    </div>
+                  </div>
+                </div>
+
+                {/* Current State -> Recommended Plan */}
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  <div className="rounded-xl border border-paper-border bg-paper-soft p-3.5">
+                    <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+                      Current scope &amp; gap
+                    </div>
+                    <p className="mt-1 text-sm font-medium text-ink">
+                      {o.currentState}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
+                      <Sparkles size={11} />
+                      <span>Recommended expansion plan</span>
+                    </div>
+                    <p className="mt-1 text-sm font-semibold text-ink">
+                      {o.recommendedPlan}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Performance Trigger & Competitor Signals */}
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  <div className="rounded-xl border border-paper-border bg-white p-3.5">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+                      <TrendingUp size={11} />
+                      <span>Performance &amp; delivery trigger</span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                      {o.performanceTrigger}
+                    </p>
+                    {o.blocked && o.blockReason && (
+                      <p className="mt-1.5 text-xs font-medium text-amber-700">
+                        Hold note: {o.blockReason}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-paper-border bg-white p-3.5">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+                      <Target size={11} />
+                      <span>Competitor benchmarks &amp; gap signals</span>
+                    </div>
+                    {o.competitorSignals.length > 0 ? (
+                      <ul className="mt-1 space-y-1">
+                        {o.competitorSignals.map((sig, i) => (
+                          <li
+                            key={i}
+                            className="text-xs leading-relaxed text-ink-muted"
+                          >
+                            • {sig}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-1 text-xs text-ink-faint">
+                        No competitor benchmarks logged yet — add a competitor below to quantify the SERP/DR gap.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Rationale chips + Footer actions */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-paper-line pt-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {o.acceptanceReasons.map((r, i) => (
+                      <span
+                        key={i}
+                        className="rounded-md bg-paper-soft px-2 py-0.5 font-mono text-[10px] text-ink-muted"
+                      >
+                        {r}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPitch(o)}
+                      className="btn-secondary py-1.5 text-xs"
+                    >
+                      {isCopied ? <Check size={13} /> : <Copy size={13} />}
+                      {isCopied ? "Copied plan" : "Copy plan brief"}
+                    </button>
+                    <Link
+                      href={`/clients/${o.clientId}`}
+                      className="btn-primary py-1.5 text-xs"
+                    >
+                      Open client <ArrowUpRight size={13} />
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Competitor Intelligence & Benchmark Drawer */}
+      <div className="card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold tracking-[-0.02em]">Service map</h3>
-            <p className="mt-0.5 text-xs text-ink-faint">
-              Contracted units per month. Click any highlighted gap (<Tag>→n</Tag>) to open its pitch workbench, or click a client to inspect scope.
+            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-ink-faint">
+              <Globe size={13} />
+              <span>Competitor gap engine</span>
+            </div>
+            <h2 className="mt-1 text-base font-bold tracking-tight text-ink">
+              Competitor benchmarks powering upsell &amp; cross-sell triggers
+            </h2>
+            <p className="text-xs text-ink-faint">
+              Compare a client&apos;s DR, referring domains, and traffic against direct competitors — adding benchmarks immediately recalibrates recommendations above.
             </p>
           </div>
-        </div>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-paper-line text-left font-mono text-[11px] uppercase tracking-wider text-ink-faint">
-                <th className="py-2 pr-4 font-semibold">Client</th>
-                {SERVICE_ORDER.map((k) => (
-                  <th key={k} className="py-2 pr-3 text-center font-semibold">
-                    {SERVICES[k].short}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-paper-line">
-              {clients.map((c) => (
-                <tr key={c.id} className="hover:bg-paper-soft/60">
-                  <td className="py-2.5 pr-4 font-medium">
-                    <Link href={`/clients/${c.id}`} className="hover:underline">
-                      {c.name}
-                    </Link>
-                  </td>
-                  {SERVICE_ORDER.map((k: ServiceKey) => {
-                    const svc = c.services.find((s) => s.key === k);
-                    if (!svc || (svc.contracted === 0 && svc.expected === 0)) {
-                      return (
-                        <td key={k} className="py-2.5 pr-3 text-center text-paper-line">
-                          ·
-                        </td>
-                      );
-                    }
-                    const adoption = svc.expected > svc.contracted;
-                    const behind = svc.contracted > 0 && svc.delivered < svc.contracted;
-                    const matchingOpp = opportunities.find(
-                      (o) => o.clientId === c.id && o.service === k
-                    );
-                    const cellKey = `${c.id}:${k}`;
-                    const isPicked = selectedOpp && `${selectedOpp.clientId}:${selectedOpp.service}` === cellKey;
 
-                    return (
-                      <td key={k} className="py-2.5 pr-3 text-center">
-                        {matchingOpp ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFilter("all");
-                              setSelectedKey(cellKey);
-                            }}
-                            className={clsx(
-                              "rounded-lg px-2 py-1 transition-all hover:bg-ink hover:text-white",
-                              isPicked && "bg-ink text-white shadow-tactile-xs"
-                            )}
-                          >
-                            <span className="tnum font-medium">{svc.contracted || "0"}</span>
-                            {adoption && (
-                              <span className="tnum ml-0.5 text-[11px] font-semibold">
-                                →{svc.expected}
-                              </span>
-                            )}
-                            {behind && <div className="text-[10px] opacity-75">behind</div>}
-                          </button>
-                        ) : (
-                          <div>
+          <select
+            value={activeClientIdForComp}
+            onChange={(e) => {
+              setSelectedCompClient(e.target.value);
+              if (clientFilter !== "all") {
+                setClientFilter(e.target.value);
+              }
+            }}
+            className="inp w-full sm:w-56 text-xs"
+          >
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Authority baseline + Tracked competitors */}
+        <div className="mt-4 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+          <div className="space-y-3">
+            {activeAuthority && (
+              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-paper-border bg-paper-soft px-4 py-2.5 text-xs">
+                <span className="font-semibold text-ink">
+                  {activeClientMeta?.name} baseline:
+                </span>
+                <span className="font-mono">
+                  DA <strong>{activeAuthority.da ?? "—"}</strong>
+                </span>
+                <span className="font-mono">
+                  DR <strong>{activeAuthority.dr ?? "—"}</strong>
+                </span>
+                <span className="font-mono">
+                  Ref domains{" "}
+                  <strong>
+                    {activeAuthority.referringDomains?.toLocaleString() ?? "—"}
+                  </strong>
+                </span>
+                {activeClientMeta?.configuredCompetitors.length ? (
+                  <span className="text-ink-faint">
+                    Tracked domains:{" "}
+                    {activeClientMeta.configuredCompetitors.join(", ")}
+                  </span>
+                ) : null}
+              </div>
+            )}
+
+            {activeBenchmarks.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-paper-border p-5 text-center text-xs text-ink-faint">
+                No detailed competitor benchmarks saved for {activeClientMeta?.name} yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-paper-border">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-paper-line bg-paper-soft font-mono text-[10px] uppercase tracking-wider text-ink-faint">
+                      <th className="px-3.5 py-2">Competitor domain</th>
+                      <th className="px-3 py-2 text-right">DR</th>
+                      <th className="px-3 py-2 text-right">Est. traffic</th>
+                      <th className="px-3 py-2 text-right">Ref domains</th>
+                      <th className="px-3 py-2 text-right">Visibility Δ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-paper-line bg-white">
+                    {activeBenchmarks.map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-3.5 py-2 font-semibold text-ink">
+                          {b.domain}
+                          <div className="text-[10px] font-normal text-ink-faint">
+                            {b.source} · {b.capturedAt}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right tnum font-mono">
+                          {b.dr ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tnum font-mono">
+                          {b.estOrganicTraffic?.toLocaleString() ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tnum font-mono">
+                          {b.referringDomains?.toLocaleString() ?? "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tnum font-mono">
+                          {b.visibilityChangePct !== null ? (
                             <span
                               className={
-                                svc.contracted > 0 ? "tnum font-medium" : "tnum text-ink-faint"
+                                b.visibilityChangePct >= 0
+                                  ? "font-semibold text-emerald-700"
+                                  : "text-red-700"
                               }
                             >
-                              {svc.contracted || "0"}
+                              {b.visibilityChangePct >= 0 ? "+" : ""}
+                              {b.visibilityChangePct}%
                             </span>
-                            {behind && (
-                              <div className="text-[10px] text-ink-faint">behind</div>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Inline Add Competitor Benchmark */}
+          <form
+            onSubmit={handleAddCompetitor}
+            className="rounded-xl border border-paper-border bg-paper-soft p-4 space-y-3"
+          >
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+              Add competitor benchmark for {activeClientMeta?.name}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-ink">
+                Competitor domain *
+              </label>
+              <input
+                required
+                value={compDomain}
+                onChange={(e) => setCompDomain(e.target.value)}
+                placeholder="e.g. bluorng.com"
+                className="inp text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-ink-muted">
+                  DR (0-100)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={compDr}
+                  onChange={(e) => setCompDr(e.target.value)}
+                  placeholder="48"
+                  className="inp text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-ink-muted">
+                  Est. organic traffic
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={compTraffic}
+                  onChange={(e) => setCompTraffic(e.target.value)}
+                  placeholder="85000"
+                  className="inp text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-ink-muted">
+                  Referring domains
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={compRefDomains}
+                  onChange={(e) => setCompRefDomains(e.target.value)}
+                  placeholder="1200"
+                  className="inp text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-ink-muted">
+                  Visibility chg %
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={compVisPct}
+                  onChange={(e) => setCompVisPct(e.target.value)}
+                  placeholder="14.5"
+                  className="inp text-xs"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={savingComp || !compDomain.trim()}
+              className="btn-primary w-full justify-center py-2 text-xs"
+            >
+              <Plus size={13} />
+              {savingComp ? "Saving benchmark..." : "Add benchmark & recalculate"}
+            </button>
+            {compFeedback && (
+              <p className="text-xs text-ink-muted">{compFeedback}</p>
+            )}
+          </form>
         </div>
       </div>
     </div>

@@ -9,6 +9,8 @@ export type ServiceKey =
   | "offpage"
   | "aisearch"
   | "local"
+  | "gmb"
+  | "aso"
   | "digitalpr"
   | "cro";
 
@@ -34,8 +36,8 @@ export interface ClientService {
   expected: number;
   /** Price per unit per month (USD). */
   pricePerUnit: number;
-  /** Hours to prepare the pitch for this service. */
-  pitchHours: number;
+  /** Deprecated optional pitch effort field (unused). */
+  pitchHours?: number;
   /** Strength of the evidence behind the expected level. */
   evidence: Evidence;
   /** Times the client has asked for this work outside scope. */
@@ -53,6 +55,14 @@ export interface DataSources {
   gsc: string | null;
   /** Name of the uploaded KPI sheet, or null. */
   sheet: string | null;
+  /** Linked Google Drive folder ID for this client. */
+  driveFolderId?: string | null;
+  /** Direct URL to the client's Google Drive folder. */
+  driveFolderUrl?: string | null;
+  /** Linked Google Spreadsheet ID (Master SEP). */
+  sheetId?: string | null;
+  /** Direct URL to the client's Google Spreadsheet. */
+  sheetUrl?: string | null;
 }
 
 export interface MonthPoint {
@@ -91,6 +101,10 @@ export interface OutOfScopeRequest {
 export interface Client {
   id: string;
   name: string;
+  /** Primary client website domain, e.g. "abcoffee.in". */
+  domain?: string;
+  /** Competitor domains tracked for this client. */
+  competitors?: string[];
   industry: string;
   accountManager: string;
   /** Billing currency. Defaults to USD when absent. */
@@ -145,10 +159,13 @@ export interface HealthResult {
 }
 
 export interface WorkloadResult {
-  plannedHours: number;
-  usedHours: number;
+  plannedUnits: number;
+  deliveredUnits: number;
+  /** Ratio of delivered / planned scope units (e.g. 1.15 = 15% over-delivered). */
   usedPct: number;
-  outOfScopeHours: number;
+  varianceUnits: number;
+  deliveryStatus: "over" | "on-track" | "under";
+  outOfScopeRequests: number;
   overPlan: boolean;
   earlyAlert: boolean;
   repeatedOutOfScope: { service: ServiceKey; count: number }[];
@@ -170,15 +187,23 @@ export interface Opportunity {
   accountManager: string;
   /** Currency of this opportunity's amounts (the client's currency). */
   currency: Currency;
+  opportunityKind: "Upsell" | "Cross-Sell";
   service: ServiceKey;
   serviceLabel: string;
   gapUnits: number;
+  currentState: string;
+  recommendedPlan: string;
+  performanceTrigger: string;
+  competitorSignals: string[];
   monthlyPrice: number;
   expectedValue: number;
+  /** Proposed expansion lift as a percentage of the client's current monthly retainer. */
+  retainerLiftPct: number;
+  /** Expected value lift as a percentage of the client's current monthly retainer. */
+  expectedLiftPct: number;
   acceptance: number;
   acceptanceReasons: string[];
-  pitchHours: number;
-  evPerHour: number;
+  priorityScore: number;
   blocked: boolean;
   blockReason?: string;
   alreadyBuys: boolean;

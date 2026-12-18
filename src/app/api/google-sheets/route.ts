@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { OAUTH_COOKIE_NAME } from "@/lib/googleGaGsc";
 import {
   extractGoogleSheetId,
   fetchGoogleSheetMetadata,
@@ -13,14 +14,15 @@ import { appendAuditLog, readOpsState, writeOpsState } from "@/lib/opsStore";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
+  const cookieRaw = req.cookies.get(OAUTH_COOKIE_NAME)?.value ?? null;
   const { searchParams } = new URL(req.url);
   const probe = searchParams.get("probe");
   const spreadsheetIdParam = searchParams.get("spreadsheetId")?.trim();
   const rangeParam = searchParams.get("range")?.trim();
 
   const [summary, config] = await Promise.all([
-    getGoogleSheetsIntegrationSummary(),
+    getGoogleSheetsIntegrationSummary(cookieRaw),
     readGoogleSheetsConfig(),
   ]);
 
@@ -30,7 +32,7 @@ export async function GET(req: Request) {
     );
     if (!summary.configured) {
       return NextResponse.json(
-        { ok: false, error: "GOOGLE_SERVICE_ACCOUNT_FILE is not configured or invalid." },
+        { ok: false, error: "Connect Google OAuth or configure GOOGLE_SERVICE_ACCOUNT_FILE first." },
         { status: 400 }
       );
     }
@@ -41,13 +43,13 @@ export async function GET(req: Request) {
       );
     }
     try {
-      const meta = await fetchGoogleSheetMetadata(targetId);
+      const meta = await fetchGoogleSheetMetadata(targetId, cookieRaw);
       const effectiveRange =
         rangeParam ||
         (meta.tabs.includes(summary.defaultRange.split("!")[0])
           ? summary.defaultRange
           : `'${(meta.tabs[0] || "Sheet1").replace(/'/g, "''")}'!A1:Z25`);
-      const valuesRes = await readGoogleSheetValues(targetId, effectiveRange);
+      const valuesRes = await readGoogleSheetValues(targetId, effectiveRange, cookieRaw);
       return NextResponse.json({
         ok: true,
         spreadsheetId: meta.spreadsheetId,
@@ -57,6 +59,7 @@ export async function GET(req: Request) {
         rowCount: valuesRes.values.length,
         previewRows: valuesRes.values.slice(0, 10),
         serviceAccountEmail: summary.serviceAccountEmail,
+        oauthEmail: summary.oauthEmail,
       });
     } catch (err) {
       return NextResponse.json(
@@ -64,6 +67,7 @@ export async function GET(req: Request) {
           ok: false,
           error: err instanceof Error ? err.message : "Failed to read Google Sheet.",
           serviceAccountEmail: summary.serviceAccountEmail,
+          oauthEmail: summary.oauthEmail,
         },
         { status: 400 }
       );
@@ -74,10 +78,12 @@ export async function GET(req: Request) {
     ok: true,
     ...summary,
     mappings: config.mappings,
+    workspaceConfig: config.workspaceConfig ?? {},
   });
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+  const cookieRaw = req.cookies.get(OAUTH_COOKIE_NAME)?.value ?? null;
   try {
     const body = (await req.json()) as {
       action?: "save_mapping" | "sync_client";
@@ -93,7 +99,7 @@ export async function POST(req: Request) {
     }
 
     const [summary, config] = await Promise.all([
-      getGoogleSheetsIntegrationSummary(),
+      getGoogleSheetsIntegrationSummary(cookieRaw),
       readGoogleSheetsConfig(),
     ]);
 
@@ -122,7 +128,7 @@ export async function POST(req: Request) {
     if (action === "sync_client") {
       if (!summary.configured) {
         return NextResponse.json(
-          { error: "Service Account credentials missing. Check GOOGLE_SERVICE_ACCOUNT_FILE." },
+          { error: "Connect Google OAuth or configure GOOGLE_SERVICE_ACCOUNT_FILE first." },
           { status: 400 }
         );
       }
@@ -142,6 +148,7 @@ export async function POST(req: Request) {
           id: s.id,
           contentHash: s.contentHash,
         })),
+        cookieRaw,
       });
 
       // Read-only import into Account Pulse store (never writes back to source Google Sheet)
@@ -176,8 +183,12 @@ export async function POST(req: Request) {
       await writeOpsState(ops);
 
       config.mappings[clientId] = {
+        ...existingMapping,
         clientId,
         spreadsheetId: result.spreadsheetId,
+        spreadsheetUrl:
+          existingMapping?.spreadsheetUrl ||
+          `https://docs.google.com/spreadsheets/d/${result.spreadsheetId}/edit`,
         range,
         lastSyncedAt: new Date().toISOString(),
         lastSheetTitle: result.title,

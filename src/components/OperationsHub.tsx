@@ -39,7 +39,7 @@ import {
   type WorkflowStage,
 } from "@/lib/opsTypes";
 
-type OpsTab = "health" | "workflow" | "comms" | "radar37" | "audit";
+type OpsTab = "health" | "workflow" | "comms" | "audit";
 
 interface OpsPayload {
   ops: {
@@ -78,7 +78,6 @@ const TABS: { id: OpsTab; label: string }[] = [
   { id: "health", label: "3-Pillar & Service Health" },
   { id: "workflow", label: "Team Ops & Handoff Alerts" },
   { id: "comms", label: "Client Comms Governance" },
-  { id: "radar37", label: "Radar 37 GEO KPIs" },
   { id: "audit", label: "Audit Trail & Config" },
 ];
 
@@ -151,6 +150,71 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
     subject: "",
     draftBody: "",
   });
+  const [rawTeamsMsg, setRawTeamsMsg] = useState("");
+  const [aiClassifyLoading, setAiClassifyLoading] = useState(false);
+  const [aiDraftOpsLoading, setAiDraftOpsLoading] = useState(false);
+
+  async function classifyTeamsUpdate() {
+    if (!rawTeamsMsg.trim()) return;
+    setAiClassifyLoading(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task: "workflow_classify", clientId, chatMessage: rawTeamsMsg }),
+      });
+      const j = await res.json();
+      if (res.ok && j.structured) {
+        if (j.structured.clientId) setClientId(j.structured.clientId);
+        setNewTask({
+          ...newTask,
+          title: j.structured.title || rawTeamsMsg.slice(0, 60),
+          assigneeName: j.structured.assigneeName || newTask.assigneeName,
+          inMasterSep: Boolean(j.structured.inMasterSep),
+          chatDoneClaimed: Boolean(j.structured.chatDoneClaimed),
+        });
+        setMsg({
+          ok: true,
+          text: `${j.mode || "AI"} classified update → ${j.structured.summary}`,
+        });
+      } else {
+        setMsg({ ok: false, text: j.error || "Could not classify Teams message." });
+      }
+    } finally {
+      setAiClassifyLoading(false);
+    }
+  }
+
+  async function draftCommsWithAi() {
+    setAiDraftOpsLoading(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "comms_draft",
+          clientId,
+          channel: newDraft.channel,
+        }),
+      });
+      const j = await res.json();
+      if (res.ok && j.text) {
+        setNewDraft({
+          ...newDraft,
+          subject: j.subject || `Update for ${clientId}`,
+          draftBody: j.text,
+        });
+        setMsg({
+          ok: true,
+          text: `Generated ${newDraft.channel} draft with ${j.mode || "Pulse Brain"} ($${Number(j.costUsd || 0).toFixed(4)}). Review and save for human approval.`,
+        });
+      }
+    } finally {
+      setAiDraftOpsLoading(false);
+    }
+  }
 
   const tabSlider = useSlidingIndicator<HTMLDivElement>(tab);
 
@@ -197,15 +261,15 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
     data.healthByClient.find((h) => h.client.id === clientId) ?? data.healthByClient[0];
   const bgoDims = data.ops.bgoScoresByClient[clientId] ?? [];
   const implItems = data.ops.implementationByClient[clientId] ?? [];
-  const unresolvedAlerts = data.ops.handoffAlerts.filter((a) => !a.resolved);
-  const radar = data.ops.radar37ByClient[clientId];
+  const teamAlerts = data.ops.handoffAlerts.filter((a) => a.type !== "am_sla_breach");
+  const unresolvedAlerts = teamAlerts.filter((a) => !a.resolved);
 
   return (
     <div className="animate-fade-in">
       <PageHeader
         kicker="Operations & Governance"
-        title="Team Ops, Account Health & Radar 37"
-        description="Account health scores, AM follow-up alerts, QC workflows, and role permissions."
+        title="Team Ops & Account Governance"
+        description="Execution delivery health, QC workflows, SEP reconciliation, and role permissions."
         right={
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -237,6 +301,10 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
               Active Role View
             </div>
             <div className="mt-0.5 flex flex-wrap gap-1.5 font-mono text-[10px]">
+              <span className={data.permissions.canViewRetainer ? "text-[#16A34A]" : "text-ink-faint line-through"}>
+                View Retainers
+              </span>
+              <span>·</span>
               <span className={data.permissions.canViewProfitability ? "text-[#16A34A]" : "text-ink-faint line-through"}>
                 Profitability
               </span>
@@ -412,10 +480,10 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
                     scoreVal === null
                       ? "Awaiting coordination log data"
                       : scoreVal >= 85
-                        ? "Consistent SLA & follow-up closure"
+                        ? "Consistent execution & follow-up closure"
                         : scoreVal >= 70
                           ? "Minor follow-up / approval lag"
-                          : "Open SLA or client follow-up backlog";
+                          : "Open client follow-up or approval backlog";
                   return (
                     <div key={d.key} className="rounded-lg border border-paper-border/70 bg-paper-soft/50 px-2.5 py-1.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
@@ -644,13 +712,13 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
       {/* TAB 2: TEAM OPS & HANDOFF ALERTS */}
       {tab === "workflow" && (
         <div className="space-y-6">
-          {/* Handoff & SLA Alerts */}
+          {/* Team Handoff & SEP Alerts (SLA moved to Client Health -> Performance) */}
           <div className="card p-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <AlertTriangle size={16} className="text-[#DC2626]" />
                 <h3 className="text-base font-bold tracking-[-0.02em]">
-                  Automated AM Handoff, SLA &amp; SEP Reconciliation Alerts
+                  Team Handoff, QC &amp; SEP Reconciliation Alerts
                 </h3>
               </div>
               <span className="font-mono text-xs text-ink-faint">
@@ -658,7 +726,7 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
               </span>
             </div>
             <div className="mt-3 space-y-2">
-              {data.ops.handoffAlerts.map((alert) => (
+              {teamAlerts.map((alert) => (
                 <div
                   key={alert.id}
                   className={clsx(
@@ -703,6 +771,24 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
               <h3 className="text-base font-bold tracking-[-0.02em]">
                 Team Execution &amp; QC Pipeline (Auto-flags Chat Done Without SEP)
               </h3>
+            </div>
+
+            {/* AI Teams / Slack message triage */}
+            <div className="mt-3 flex flex-col gap-2 rounded-xl border border-paper-border bg-paper-soft/70 p-3 sm:flex-row sm:items-center">
+              <input
+                value={rawTeamsMsg}
+                onChange={(e) => setRawTeamsMsg(e.target.value)}
+                placeholder="Paste raw Microsoft Teams / Slack update (e.g. '5 VIP Shaadi outreach links live, pending Master SEP update')..."
+                className="inp flex-1 bg-white py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={classifyTeamsUpdate}
+                disabled={aiClassifyLoading || !rawTeamsMsg.trim()}
+                className="btn-ghost shrink-0 bg-white px-3 py-1.5 text-xs disabled:opacity-40"
+              >
+                <Sparkles size={13} /> {aiClassifyLoading ? "Classifying…" : "AI Classify Chat"}
+              </button>
             </div>
 
             <div className="mt-3 grid gap-2 sm:grid-cols-6">
@@ -838,26 +924,36 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
                 className="inp py-1.5 text-xs sm:col-span-3"
               />
               <textarea
-                rows={2}
-                placeholder="Draft message (logged with zero-token deterministic fallback)..."
+                rows={3}
+                placeholder="Draft message — type manually or click Draft with AI..."
                 value={newDraft.draftBody}
                 onChange={(e) => setNewDraft({ ...newDraft, draftBody: e.target.value })}
                 className="inp text-xs sm:col-span-3"
               />
-              <button
-                type="button"
-                onClick={() => {
-                  if (!newDraft.subject.trim() || !newDraft.draftBody.trim()) return;
-                  postAction(
-                    { action: "add_comm_draft", clientId, ...newDraft },
-                    "Saved draft awaiting human sign-off (0 AI tokens used)."
-                  );
-                  setNewDraft({ ...newDraft, subject: "", draftBody: "" });
-                }}
-                className="btn-primary text-xs"
-              >
-                <Plus size={13} /> Save Draft
-              </button>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={draftCommsWithAi}
+                  disabled={aiDraftOpsLoading}
+                  className="btn-ghost py-1.5 text-xs disabled:opacity-50"
+                >
+                  <Sparkles size={13} /> {aiDraftOpsLoading ? "Drafting…" : "Draft with AI"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newDraft.subject.trim() || !newDraft.draftBody.trim()) return;
+                    postAction(
+                      { action: "add_comm_draft", clientId, ...newDraft },
+                      "Saved draft awaiting human sign-off."
+                    );
+                    setNewDraft({ ...newDraft, subject: "", draftBody: "" });
+                  }}
+                  className="btn-primary py-1.5 text-xs"
+                >
+                  <Plus size={13} /> Save Draft
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 space-y-3">
@@ -906,66 +1002,7 @@ export function OperationsHub({ initialData }: { initialData?: OpsPayload }) {
           </div>
         </div>
       )}
-
-      {/* TAB 4: RADAR 37 GEO KPIS */}
-      {tab === "radar37" && (
-        <div className="space-y-4">
-          <div className="card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles size={16} />
-                <h3 className="text-base font-bold tracking-[-0.02em]">
-                  Radar 37 GEO &amp; AI Visibility KPIs ({activeHealthEntry?.client.name})
-                </h3>
-              </div>
-              <span className="rounded-full border border-paper-border bg-paper-soft px-2.5 py-0.5 font-mono text-[10px] text-ink-faint">
-                {radar?.sourceLabel ?? "Insufficient Data"}
-              </span>
-            </div>
-
-            {!radar || radar.aiVisibilityPct === null ? (
-              <div className="mt-4 space-y-2 text-sm text-ink-faint">
-                <p>
-                  No Radar 37 metrics populated for this client yet.
-                </p>
-                <div className="rounded-xl border border-paper-border bg-paper-soft px-3.5 py-2.5 font-mono text-xs text-ink-soft">
-                  Radar 37 MCP endpoint configured: <strong className="text-ink">https://app.aham37.com/mcp</strong> ·{" "}
-                  <a href="/settings" className="font-semibold text-ink underline">
-                    Authorize / Test in Settings →
-                  </a>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                {[
-                  { label: "AI Visibility %", val: `${radar.aiVisibilityPct ?? "—"}%` },
-                  { label: "Visibility Score", val: radar.visibilityScore ?? "—" },
-                  { label: "Share of Voice %", val: `${radar.shareOfVoicePct ?? "—"}%` },
-                  { label: "Prompts Tracking", val: radar.promptsTracking ?? "—" },
-                  { label: "Prompts Citing Website", val: radar.promptsCiting ?? "—" },
-                  { label: "Prompts Mentioning Brand", val: radar.promptsMentioning ?? "—" },
-                  { label: "Brand Mentions", val: radar.brandMentions ?? "—" },
-                  { label: "Website Citations", val: radar.websiteCitations ?? "—" },
-                  { label: "Unique Cited Pages", val: radar.uniqueCitedPages ?? "—" },
-                ].map((m) => (
-                  <div
-                    key={m.label}
-                    className="rounded-xl border border-paper-border bg-paper-soft/70 p-3.5"
-                  >
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-ink-faint">
-                      {m.label}
-                    </div>
-                    <div className="mt-1 font-mono text-xl font-bold tnum text-ink">
-                      {m.val}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {/* TAB 5: AUDIT TRAIL & HEALTH BAND REFERENCE */}
+      {/* TAB 4: AUDIT TRAIL & HEALTH BAND REFERENCE */}
       {tab === "audit" && (
         <div className="space-y-6">
           <div className="card p-5">

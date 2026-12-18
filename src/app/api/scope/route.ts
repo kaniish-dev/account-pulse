@@ -1,11 +1,17 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { OAUTH_COOKIE_NAME, fetchGscDailyTimeline } from "@/lib/googleGaGsc";
+import { readGaGscConfig } from "@/lib/googleGaGsc";
+import { detectScopeTasksFromSources } from "@/lib/scopeDetector";
+import { getClient } from "@/lib/store";
 import {
+  resolveExecutionBucket,
   type ActivityMasterItem,
   type ClientProperty,
   type GeoVisibilityEntry,
   type ScopeImplementationImpact,
   type ScopePlanItem,
   type ScopeRole,
+  type ScopeStatus,
 } from "@/lib/scopeMaster";
 import { buildScopePayload } from "@/lib/scopePayload";
 import { readScopeStore, roleCan, validateQuantities, writeScopeStore } from "@/lib/scopeStore";
@@ -21,7 +27,8 @@ export async function GET(req: Request) {
   return NextResponse.json(payload);
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+  const cookieRaw = req.cookies.get(OAUTH_COOKIE_NAME)?.value ?? null;
   let body: {
     action?: string;
     role?: ScopeRole;
@@ -114,6 +121,20 @@ export async function POST(req: Request) {
     const qtyErr = validateQuantities(planned, completed);
     if (qtyErr) return NextResponse.json({ error: qtyErr }, { status: 400 });
 
+    const resolvedBucket = resolveExecutionBucket({
+      executionBucket: p.executionBucket,
+      category: p.category?.trim() || "Custom",
+      service: p.service,
+      activityName: p.activityName.trim(),
+    });
+    const derivedStatus: ScopeStatus =
+      p.status ??
+      (planned !== null && completed !== null && completed >= planned && planned > 0
+        ? "Completed"
+        : completed !== null && completed > 0
+          ? "In Progress"
+          : "Not Started");
+
     const item: ScopePlanItem = {
       id: `sp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       clientId: p.clientId,
@@ -122,7 +143,10 @@ export async function POST(req: Request) {
       service: p.service,
       linkedServices: Array.isArray(p.linkedServices) && p.linkedServices.length ? p.linkedServices : [p.service],
       separatelyContracted: Boolean(p.separatelyContracted),
-      category: p.category?.trim() || "Custom",
+      category: p.category?.trim() || resolvedBucket,
+      executionBucket: resolvedBucket,
+      sourceMatchKeywords: p.sourceMatchKeywords?.trim() || undefined,
+      detectedSourceNote: p.detectedSourceNote?.trim() || undefined,
       activityName: p.activityName.trim(),
       plannedQuantity: planned,
       completedQuantity: completed,
@@ -133,7 +157,7 @@ export async function POST(req: Request) {
       owner: p.owner?.trim() || "Unassigned",
       dueDate: p.dueDate ?? "",
       priority: p.priority ?? "Medium",
-      status: p.status ?? "Not Started",
+      status: derivedStatus,
       notes: p.notes?.trim() ?? "",
       wordCount: p.wordCount?.trim() || undefined,
       niche: p.niche?.trim() || undefined,
@@ -147,8 +171,9 @@ export async function POST(req: Request) {
       reviewAlertStatus: p.reviewAlertStatus ?? "None",
       clientAssetDependency: p.clientAssetDependency?.trim() || undefined,
       kpiPeriod: p.kpiPeriod?.trim() || p.period,
+      feedback: p.feedback?.trim() || undefined,
       custom: Boolean(p.custom),
-      history: [{ at: now, actorRole: role, summary: `Added to ${p.period} scope` }],
+      history: [{ at: now, actorRole: role, summary: `Added to ${p.period} scope (${resolvedBucket})` }],
     };
     store.items.push(item);
     await writeScopeStore(store);
@@ -281,6 +306,7 @@ export async function POST(req: Request) {
       daPost: toNullNum(p.daPost),
       drPre: toNullNum(p.drPre),
       drPost: toNullNum(p.drPost),
+      projectedUpliftPct: toNullNum(p.projectedUpliftPct),
       notes: p.notes?.trim() || "",
     };
     const idx = store.implementations.findIndex((i) => i.id === id);
@@ -298,6 +324,122 @@ export async function POST(req: Request) {
     store.implementations = store.implementations.filter((i) => i.id !== id);
     await writeScopeStore(store);
     return NextResponse.json({ ok: true });
+  }
+
+  if (action === "detect_from_sources") {
+    const clientId = String(body.payload?.clientId ?? "").trim();
+    const period = String(body.payload?.period ?? "2026-12").trim();
+    if (!clientId) {
+      return NextResponse.json({ error: "clientId is required." }, { status: 400 });
+    }
+    const result = await detectScopeTasksFromSources({ clientId, period, cookieRaw });
+    return NextResponse.json(result);
+  }
+
+  if (action === "apply_detections") {
+    if (!roleCan(role, "execute")) {
+      return NextResponse.json({ error: "Client view is read-only." }, { status: 403 });
+    }
+    const updates = Array.isArray(body.payload?.updates)
+      ? (body.payload.updates as {
+          itemId: string;
+          completedQuantity?: number | null;
+          plannedQuantity?: number | null;
+          status?: ScopeStatus;
+          liveUrls?: string[];
+          detectedSourceNote?: string;
+        }[])
+      : [];
+    let updatedCount = 0;
+
+    for (const u of updates) {
+      const idx = store.items.findIndex((i) => i.id === u.itemId);
+      if (idx < 0) continue;
+      const existing = store.items[idx];
+      const nextPlanned =
+        u.plannedQuantity !== undefined && role === "admin"
+          ? u.plannedQuantity
+          : existing.plannedQuantity;
+      const nextCompleted =
+        u.completedQuantity !== undefined ? u.completedQuantity : existing.completedQuantity;
+      const err = validateQuantities(nextPlanned, nextCompleted);
+      if (err) continue;
+
+      const nextStatus = u.status ?? existing.status;
+      const mergedUrls = u.liveUrls?.length
+        ? Array.from(new Set([...existing.liveUrls, ...u.liveUrls]))
+        : existing.liveUrls;
+
+      store.items[idx] = {
+        ...existing,
+        plannedQuantity: nextPlanned,
+        completedQuantity: nextCompleted,
+        status: nextStatus,
+        liveUrls: mergedUrls,
+        detectedSourceNote: u.detectedSourceNote || existing.detectedSourceNote,
+        completionDate:
+          nextStatus === "Completed"
+            ? existing.completionDate || now.slice(0, 10)
+            : existing.completionDate,
+        history: [
+          {
+            at: now,
+            actorRole: role,
+            summary: `Synced from connected source${u.detectedSourceNote ? ` (${u.detectedSourceNote})` : ""}`,
+          },
+          ...existing.history,
+        ].slice(0, 25),
+      };
+      updatedCount++;
+    }
+
+    await writeScopeStore(store);
+    return NextResponse.json({ ok: true, updatedCount });
+  }
+
+  if (action === "fetch_impact_timeline") {
+    const clientId = String(body.payload?.clientId ?? "").trim();
+    if (!clientId) {
+      return NextResponse.json({ error: "clientId is required." }, { status: 400 });
+    }
+    const startDate = String(
+      body.payload?.startDate ||
+        new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10)
+    );
+    const endDate = String(
+      body.payload?.endDate || new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
+    );
+
+    const [client, gaGscCfg] = await Promise.all([getClient(clientId), readGaGscConfig()]);
+    const siteUrl = gaGscCfg.mappings[clientId]?.gscSiteUrl || client?.dataSources?.gsc || "";
+
+    if (!siteUrl) {
+      return NextResponse.json({
+        liveGscPoints: [],
+        liveConnected: false,
+        note: "GSC site URL not mapped yet — using client history + logged implementation windows.",
+      });
+    }
+
+    try {
+      const gsc = await fetchGscDailyTimeline({
+        siteUrl,
+        startDate,
+        endDate,
+        cookieRaw,
+      });
+      return NextResponse.json({
+        liveGscPoints: gsc.points,
+        liveConnected: true,
+        identity: gsc.identity,
+      });
+    } catch (err) {
+      return NextResponse.json({
+        liveGscPoints: [],
+        liveConnected: false,
+        note: err instanceof Error ? err.message : "Live GSC fetch unavailable — using client history.",
+      });
+    }
   }
 
   return NextResponse.json({ error: "Unsupported action." }, { status: 400 });

@@ -22,6 +22,13 @@ import {
   getGoogleSheetsIntegrationSummary,
 } from "@/lib/googleSheetsLive";
 import { probeRadar37Mcp } from "@/lib/radar37Mcp";
+import {
+  clearAiConfig,
+  getAiConfigStatus,
+  probeAiProvider,
+  saveAiConfig,
+  type AiProvider,
+} from "@/lib/aiEngine";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +42,7 @@ function getIntegrationStatus() {
   );
 
   const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL)?.trim() || null;
-  const llmProvider = process.env.ANTHROPIC_API_KEY?.trim()
-    ? "Anthropic"
-    : process.env.OPENAI_API_KEY?.trim()
-      ? "OpenAI"
-      : null;
+  const aiStatus = getAiConfigStatus();
   const googleOAuthConfigured = Boolean(
     process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() && process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim()
   );
@@ -74,8 +77,11 @@ function getIntegrationStatus() {
       configured: googleOAuthConfigured,
     },
     llm: {
-      configured: Boolean(llmProvider),
-      provider: llmProvider,
+      configured: aiStatus.configured,
+      provider: aiStatus.providerLabel,
+      providerId: aiStatus.provider,
+      model: aiStatus.model,
+      source: aiStatus.source,
     },
   };
 }
@@ -196,6 +202,11 @@ export async function GET(req: Request) {
     });
   }
 
+  if (probe === "llm") {
+    const res = await probeAiProvider();
+    return NextResponse.json(res);
+  }
+
   const [settings, clients, outcomes, scope] = await Promise.all([
     readSettings(),
     getClients(),
@@ -220,11 +231,38 @@ export async function POST(req: Request) {
   let body: Partial<WorkspaceSettings> & {
     resetDefaults?: boolean;
     dataforseoCredentials?: { login?: string; password?: string };
+    aiCredentials?: { provider?: AiProvider; apiKey?: string; model?: string };
+    clearAiCredentials?: boolean;
   };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  if (body.clearAiCredentials) {
+    clearAiConfig();
+    return NextResponse.json({
+      ok: true,
+      integrations: getIntegrationStatus(),
+    });
+  }
+
+  if (body.aiCredentials) {
+    const provider = body.aiCredentials.provider;
+    const apiKey = String(body.aiCredentials.apiKey || "").trim();
+    const model = body.aiCredentials.model ? String(body.aiCredentials.model).trim() : undefined;
+    if (provider !== "gemini" && provider !== "anthropic" && provider !== "openai") {
+      return NextResponse.json({ error: "Choose provider: gemini, openai, or anthropic." }, { status: 400 });
+    }
+    if (!apiKey) {
+      return NextResponse.json({ error: "Please paste an API key." }, { status: 400 });
+    }
+    saveAiConfig(provider, apiKey, model);
+    return NextResponse.json({
+      ok: true,
+      integrations: getIntegrationStatus(),
+    });
   }
 
   if (body.dataforseoCredentials) {

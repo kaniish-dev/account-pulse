@@ -6,6 +6,7 @@ import { getGaGscIntegrationSummary, OAUTH_COOKIE_NAME } from "@/lib/googleGaGsc
 import { dataforseoConfigured } from "@/lib/dataforseo";
 import { serpApiConfigured } from "@/lib/serpapi";
 import { supabaseConfigured } from "@/lib/supabase";
+import { getAiConfigStatus } from "@/lib/aiEngine";
 import { PageHeader } from "@/components/PageHeader";
 import { SettingsView, type IntegrationsSummary } from "@/components/SettingsView";
 
@@ -23,11 +24,7 @@ export default async function SettingsPage() {
   ]);
 
   const firebaseProject = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim() || null;
-  const llmProvider = process.env.ANTHROPIC_API_KEY?.trim()
-    ? "Anthropic"
-    : process.env.OPENAI_API_KEY?.trim()
-      ? "OpenAI"
-      : null;
+  const aiStatus = getAiConfigStatus();
 
   const integrations: IntegrationsSummary = {
     firebase: {
@@ -63,8 +60,11 @@ export default async function SettingsPage() {
       configured: gaGsc.oauthClientConfigured,
     },
     llm: {
-      configured: Boolean(llmProvider),
-      provider: llmProvider,
+      configured: aiStatus.configured,
+      provider: aiStatus.providerLabel,
+      providerId: aiStatus.provider,
+      model: aiStatus.model,
+      source: aiStatus.source,
     },
   };
 

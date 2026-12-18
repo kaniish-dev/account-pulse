@@ -1,10 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft, ArrowRight, Check, AlertTriangle, Sparkles, FileText, Search, ExternalLink, Layers } from "lucide-react";
-import type { Client, DraftKind, OutOfScopeRequest } from "@/lib/types";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  AlertTriangle,
+  Sparkles,
+  FileText,
+  Search,
+  ExternalLink,
+  Layers,
+  Globe,
+  Pencil,
+} from "lucide-react";
+import type { AccountManager, Client, DraftKind, OutOfScopeRequest, ServiceKey } from "@/lib/types";
 import {
   forecastClient,
   computeHealth,
@@ -12,11 +25,17 @@ import {
   computeGaps,
   clientOpportunities,
   recommendAction,
+  type OpportunityContext,
 } from "@/lib/engine";
+import { serviceLabel } from "@/lib/services";
+import type { ScopeSummary } from "@/lib/scopeMaster";
 import { buildDraft } from "@/lib/drafts";
+import { getClientDomain } from "@/lib/domains";
 import { formatMoney } from "@/lib/money";
 import { computeClicksTrendPct, computeTargetDeltaPct, computeWorkloadHeadroomPct } from "@/lib/trends";
 import type { SerpSearchResult } from "@/lib/serpapi";
+import { ClientDrivePanel } from "./ClientDrivePanel";
+import { EditProjectModal } from "./EditProjectModal";
 import { HealthChip, HealthMetricTrend, Bar, Sparkline, Tag } from "./ui";
 import { useSlidingIndicator } from "./Tactile";
 
@@ -27,25 +46,64 @@ const DRAFT_TABS: { key: DraftKind; label: string }[] = [
   { key: "scope", label: "Scope note" },
 ];
 
-export function ClientDetail({ client }: { client: Client }) {
-  const manager = client.manager;
+export interface ClientScopeDeliverySummary {
+  deliveryHealthPct: number | null;
+  totalItems: number;
+  completedTotal: number;
+  plannedTotal: number | null;
+  underDeliveredCount: number;
+  onTargetCount: number;
+  overDeliveredCount: number;
+  byService?: { service: string; completed: number; planned: number | null; pct: number | null }[];
+  laggingTasks?: string[];
+}
+
+export function ClientDetail({
+  client,
+  managers = [],
+  canViewRetainer = true,
+  activeRole = "Founder",
+  scopeDeliverySummary,
+  scopeSummary,
+  oppContext,
+}: {
+  client: Client;
+  managers?: AccountManager[];
+  canViewRetainer?: boolean;
+  activeRole?: string;
+  scopeDeliverySummary?: ClientScopeDeliverySummary;
+  scopeSummary?: ScopeSummary;
+  oppContext?: OpportunityContext;
+}) {
+  const router = useRouter();
+  const [clientState, setClientState] = useState<Client>(client);
+  const [editOpen, setEditOpen] = useState(false);
+  const manager = clientState.manager;
   const [requests, setRequests] = useState<OutOfScopeRequest[]>(client.requests);
   const [tab, setTab] = useState<DraftKind>(() => {
     const fc = forecastClient(client);
-    const h = computeHealth(client, fc);
-    const wl = computeWorkload(client);
-    const o = clientOpportunities(client, h.band).find((x) => !x.blocked) ?? null;
+    const h = computeHealth(client, fc, scopeDeliverySummary?.deliveryHealthPct);
+    const wl = computeWorkload(client, scopeSummary);
+    const o = clientOpportunities(client, h.band, oppContext).find((x) => !x.blocked) ?? null;
     return recommendAction(h.band, wl, o).draftKind;
   });
   const [draftText, setDraftText] = useState<string | null>(null);
   const [recorded, setRecorded] = useState(false);
 
+  // AI Executive Diagnosis & Draft polish state
+  const [aiDiagLoading, setAiDiagLoading] = useState(false);
+  const [aiDiag, setAiDiag] = useState<{
+    text: string;
+    mode: string;
+    costUsd: number;
+    cacheHit: boolean;
+  } | null>(null);
+  const [aiDraftLoading, setAiDraftLoading] = useState(false);
+  const [aiDraftMeta, setAiDraftMeta] = useState<{ mode: string; costUsd: number; cacheHit: boolean } | null>(null);
+
   // Live SERP check state (SerpApi)
   const [serpQuery, setSerpQuery] = useState(() => `${client.name} ${client.industry.replace(/\s*\(.*?\)\s*/g, "")}`.trim());
-  const [serpDomain, setSerpDomain] = useState(() => {
-    const gsc = client.dataSources?.gsc ?? "";
-    return gsc.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
-  });
+  const [serpDomain, setSerpDomain] = useState(() => getClientDomain(client));
   const [serpLoading, setSerpLoading] = useState(false);
   const [serpError, setSerpError] = useState("");
   const [serpResult, setSerpResult] = useState<SerpSearchResult | null>(null);
@@ -53,24 +111,27 @@ export function ClientDetail({ client }: { client: Client }) {
   const { containerRef: tabsRef, setItemRef: setTabRef, rect: tabRect } = useSlidingIndicator<HTMLDivElement>(tab);
 
   const derived: Client = useMemo(
-    () => ({ ...client, manager, requests }),
-    [client, manager, requests]
+    () => ({ ...clientState, manager, requests }),
+    [clientState, manager, requests]
   );
 
   const forecast = useMemo(() => forecastClient(derived), [derived]);
-  const health = useMemo(() => computeHealth(derived, forecast), [derived, forecast]);
-  const workload = useMemo(() => computeWorkload(derived), [derived]);
+  const health = useMemo(
+    () => computeHealth(derived, forecast, scopeDeliverySummary?.deliveryHealthPct),
+    [derived, forecast, scopeDeliverySummary?.deliveryHealthPct]
+  );
+  const workload = useMemo(() => computeWorkload(derived, scopeSummary), [derived, scopeSummary]);
   const gaps = useMemo(() => computeGaps(derived), [derived]);
-  const ops = useMemo(() => clientOpportunities(derived, health.band), [derived, health.band]);
+  const ops = useMemo(() => clientOpportunities(derived, health.band, oppContext), [derived, health.band, oppContext]);
   const topOpp = useMemo(() => ops.find((o) => !o.blocked) ?? null, [ops]);
   const rec = useMemo(() => recommendAction(health.band, workload, topOpp), [health.band, workload, topOpp]);
 
   const view = { client: derived, health, workload, gaps, recommendation: rec, topOpportunity: topOpp };
   const activeTab: DraftKind = tab;
   const draft = useMemo(
-    () => buildDraft(view, activeTab, forecast, topOpp),
+    () => buildDraft(view, activeTab, forecast, topOpp, canViewRetainer),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [derived, activeTab, forecast, topOpp, health.band]
+    [derived, activeTab, forecast, topOpp, health.band, canViewRetainer]
   );
   const shownDraft = draftText ?? draft.body;
 
@@ -78,17 +139,14 @@ export function ClientDetail({ client }: { client: Client }) {
     setRequests((rs) => rs.map((r) => (r.id === id ? { ...r, inScope: !r.inScope } : r)));
     setDraftText(null);
   }
-  function setHours(id: string, h: number) {
-    setRequests((rs) => rs.map((r) => (r.id === id ? { ...r, estimatedHours: h } : r)));
-  }
 
   async function record(result: string) {
     await fetch("/api/outcomes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        clientId: client.id,
-        clientName: client.name,
+        clientId: clientState.id,
+        clientName: clientState.name,
         action: rec.label,
         result,
         note: `${rec.kind} · health ${health.score}`,
@@ -96,6 +154,50 @@ export function ClientDetail({ client }: { client: Client }) {
     }).catch(() => {});
     setRecorded(true);
     setTimeout(() => setRecorded(false), 2500);
+  }
+
+  async function runAiDiagnosis() {
+    setAiDiagLoading(true);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task: "client_diagnosis", clientId: clientState.id }),
+      });
+      const j = await res.json();
+      if (res.ok && j.text) {
+        setAiDiag({
+          text: j.text,
+          mode: j.mode || "Pulse Brain",
+          costUsd: Number(j.costUsd || 0),
+          cacheHit: Boolean(j.cacheHit),
+        });
+      }
+    } finally {
+      setAiDiagLoading(false);
+    }
+  }
+
+  async function runAiDraft() {
+    setAiDraftLoading(true);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task: "comms_draft", clientId: clientState.id, draftKind: activeTab }),
+      });
+      const j = await res.json();
+      if (res.ok && j.text) {
+        setDraftText(j.text);
+        setAiDraftMeta({
+          mode: j.mode || "Pulse Brain",
+          costUsd: Number(j.costUsd || 0),
+          cacheHit: Boolean(j.cacheHit),
+        });
+      }
+    } finally {
+      setAiDraftLoading(false);
+    }
   }
 
   async function runSerpCheck(e: React.FormEvent) {
@@ -119,44 +221,89 @@ export function ClientDetail({ client }: { client: Client }) {
     }
   }
 
-  const money = (n: number) => formatMoney(n, client.currency);
+  const money = (n: number) => formatMoney(n, clientState.currency);
+  const resolvedDomain = getClientDomain(clientState);
+  const competitors = clientState.competitors ?? [];
   const clicksTrendPct = useMemo(() => computeClicksTrendPct(derived.history), [derived.history]);
   const targetGapPct = useMemo(
     () => computeTargetDeltaPct(derived.history, derived.monthlyTarget),
     [derived.history, derived.monthlyTarget]
   );
-  const headroomPct = computeWorkloadHeadroomPct(workload.usedPct);
+  const scopeDeliveredUnits = scopeDeliverySummary?.completedTotal ?? workload.deliveredUnits;
+  const scopePlannedUnits = scopeDeliverySummary?.plannedTotal ?? workload.plannedUnits;
+  const scopePct =
+    scopePlannedUnits && scopePlannedUnits > 0
+      ? Math.round((scopeDeliveredUnits / scopePlannedUnits) * 100)
+      : Math.round(workload.usedPct * 100);
+  const scopeVariance = scopeDeliveredUnits - (scopePlannedUnits ?? 0);
+  const isOverDelivered = scopeVariance > 0 || workload.overPlan;
+  const isUnderDelivered = scopePlannedUnits !== null && scopePlannedUnits > 0 && scopePct < 85;
+  const headroomPct = computeWorkloadHeadroomPct(scopePct / 100);
 
   return (
     <div className="animate-fade-in">
-      <Link
-        href="/"
-        className="mb-5 inline-flex items-center gap-1.5 rounded-lg border border-paper-border bg-white px-3 py-1.5 font-mono text-xs font-medium text-ink-muted transition-all duration-200 ease-spring hover:-translate-x-0.5 hover:border-ink hover:text-ink hover:shadow-tactile-xs"
-      >
-        <ArrowLeft size={14} /> Portfolio
-      </Link>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-paper-border bg-white px-3 py-1.5 font-mono text-xs font-medium text-ink-muted transition-all duration-200 ease-spring hover:-translate-x-0.5 hover:border-ink hover:text-ink hover:shadow-tactile-xs"
+        >
+          <ArrowLeft size={14} /> Portfolio
+        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            className="btn-ghost px-3.5 py-1.5 text-xs"
+          >
+            <Pencil size={13} /> Edit project details
+          </button>
+          <Link
+            href={`/onboarding?edit=${clientState.id}`}
+            className="btn-ghost px-3.5 py-1.5 text-xs"
+          >
+            <Layers size={13} /> Full wizard
+          </Link>
+        </div>
+      </div>
 
       {/* Header */}
       <div className="mb-7 flex flex-col gap-4 border-b border-paper-line pb-6 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3.5">
           <div className={clsx("accent mt-1 h-12 shrink-0", `accent-${health.band}`)} />
           <div className="min-w-0">
-            <h1 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">{client.name}</h1>
+            <h1 className="text-2xl font-extrabold tracking-[-0.035em] sm:text-3xl">{clientState.name}</h1>
             <p className="mt-1 font-mono text-xs text-ink-faint">
-              {client.industry} · {client.accountManager} · <span className="font-semibold text-ink">{money(client.retainer)}/mo</span>
+              {clientState.industry} · {clientState.accountManager} ·{" "}
+              {canViewRetainer ? (
+                <span className="font-semibold text-ink">{money(clientState.retainer)}/mo</span>
+              ) : (
+                <span className="rounded bg-paper-soft px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                  Retainer restricted ({activeRole})
+                </span>
+              )}
             </p>
-            {client.dataSources && (client.dataSources.ga4 || client.dataSources.gsc || client.dataSources.sheet) && (
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {client.dataSources.ga4 && <Tag>GA4 connected</Tag>}
-                {client.dataSources.gsc && <Tag>GSC connected</Tag>}
-                {client.dataSources.sheet && <Tag>Sheet · {client.dataSources.sheet}</Tag>}
-              </div>
-            )}
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              {resolvedDomain && (
+                <a
+                  href={`https://${resolvedDomain}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/25 bg-paper-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-ink transition-colors hover:border-ink"
+                >
+                  <Globe size={11} />
+                  {resolvedDomain}
+                  <ExternalLink size={10} className="text-ink-faint" />
+                </a>
+              )}
+              {clientState.dataSources?.ga4 && <Tag>GA4 connected</Tag>}
+              {clientState.dataSources?.gsc && <Tag>GSC connected</Tag>}
+              {clientState.dataSources?.sheet && <Tag>Sheet · {clientState.dataSources.sheet}</Tag>}
+            </div>
           </div>
         </div>
         <div className="flex w-full items-center justify-between gap-4 border-t border-paper-line/70 pt-3 sm:w-auto sm:justify-end sm:border-t-0 sm:pt-0">
           <div className="flex flex-col items-start gap-1 sm:items-end">
-            <Sparkline points={client.history.slice(-12).map((p) => p.clicks)} width={110} height={34} />
+            <Sparkline points={clientState.history.slice(-12).map((p) => p.clicks)} width={110} height={34} />
             <div className="flex flex-wrap items-center gap-2">
               <HealthMetricTrend value={clicksTrendPct} badge label="MoM" />
               <HealthMetricTrend value={targetGapPct} label="vs target" />
@@ -167,6 +314,46 @@ export function ClientDetail({ client }: { client: Client }) {
             <div className="tnum mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl">{health.score}</div>
           </div>
         </div>
+      </div>
+
+      {/* Domain & Competitors Overview */}
+      <div className="mb-7 rounded-2xl border border-paper-border bg-white px-5 py-4 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Globe size={15} className="text-ink" />
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+              Competitor domains ({competitors.length})
+            </span>
+            {resolvedDomain && (
+              <span className="font-mono text-[11px] text-ink-faint">
+                against <strong className="text-ink">{resolvedDomain}</strong>
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            className="font-mono text-[11px] font-semibold text-ink underline decoration-ink/30 underline-offset-4 hover:decoration-ink"
+          >
+            {competitors.length > 0 ? "Manage competitors" : "+ Add competitors"}
+          </button>
+        </div>
+        {competitors.length > 0 ? (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {competitors.map((comp) => (
+              <span
+                key={comp}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-soft px-2.5 py-1 font-mono text-xs font-medium text-ink"
+              >
+                {comp}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-ink-faint">
+            No competitor domains added yet. Click &ldquo;+ Add competitors&rdquo; or &ldquo;Edit project details&rdquo; to track as many competitors as needed.
+          </p>
+        )}
       </div>
 
       {/* Recommendation banner */}
@@ -187,22 +374,46 @@ export function ClientDetail({ client }: { client: Client }) {
         {/* Left: health + AM inputs */}
         <div className="space-y-6 lg:col-span-3">
           <div className="card card-pad">
-            <h3 className="text-base font-bold tracking-[-0.02em]">Health breakdown</h3>
-            <p className="mt-0.5 text-xs text-ink-faint">{health.reason}</p>
-            <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold tracking-[-0.02em]">Health breakdown</h3>
+                <p className="mt-0.5 text-xs text-ink-faint">{health.reason}</p>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-faint">
+                Click any pillar for full KPIs →
+              </span>
+            </div>
+            <div className="mt-4 space-y-3">
               {health.params.map((p) => {
                 const detailReason =
                   p.key === "performance"
-                    ? `Latest organic clicks (${(client.history[client.history.length - 1]?.clicks ?? 0).toLocaleString()}) vs monthly target (${client.monthlyTarget.toLocaleString()}).`
+                    ? `Outcomes · Latest clicks (${(clientState.history[clientState.history.length - 1]?.clicks ?? 0).toLocaleString()}) vs target (${clientState.monthlyTarget.toLocaleString()}). Includes SEO, Radar 37 AI Visibility & SLA alerts.`
                     : p.key === "delivery"
-                      ? `${client.services.filter((s) => s.contracted > 0 && s.delivered >= s.contracted).length}/${client.services.filter((s) => s.contracted > 0).length} contracted services fully delivered.`
+                      ? scopeDeliverySummary && scopeDeliverySummary.deliveryHealthPct !== null
+                        ? `Monthly Scope: ${scopeDeliverySummary.completedTotal}/${scopeDeliverySummary.plannedTotal ?? "N/A"} units across ${scopeDeliverySummary.totalItems} deliverables (${scopeDeliverySummary.onTargetCount} on target · ${scopeDeliverySummary.overDeliveredCount} over-delivered · ${scopeDeliverySummary.underDeliveredCount} under-delivered).`
+                        : `${clientState.services.filter((s) => s.contracted > 0 && s.delivered >= s.contracted).length}/${clientState.services.filter((s) => s.contracted > 0).length} contracted services fully delivered.`
                       : p.key === "commercial"
-                        ? `${Math.round(workload.usedPct * 100)}% hours utilization (${workload.usedHours}/${workload.plannedHours}h) · ${workload.outOfScopeHours}h out-of-scope.`
-                        : p.note || "Tracked from account coordination and SLA signals.";
+                        ? `Financial health · Task yield: ${scopePct}% (${scopeDeliveredUnits}/${scopePlannedUnits ?? 0} units) · ${workload.outOfScopeRequests} extra request(s).`
+                        : p.key === "relationship"
+                          ? "Client experience · Client satisfaction, sentiment, trust, complaints & retention risk."
+                          : "Operational discipline · Response SLA, follow-up compliance, MOMs, action closure & handoffs.";
                 return (
-                  <div key={p.key}>
-                    <div className="mb-1 flex items-center justify-between text-xs">
-                      <span className="font-semibold">{p.label}</span>
+                  <Link
+                    key={p.key}
+                    href={`/clients/${clientState.id}/health/${p.key}`}
+                    className="group block rounded-xl border border-paper-border bg-paper-soft/40 p-3 transition-all duration-150 hover:border-ink hover:bg-white hover:shadow-tactile-xs"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                        <span>{p.label}</span>
+                        <span className="font-mono text-[10px] font-normal text-ink-faint">
+                          ({p.weight}%)
+                        </span>
+                        <ArrowRight
+                          size={11}
+                          className="text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+                        />
+                      </span>
                       {p.score === null ? (
                         <div className="flex items-center gap-2">
                           <HealthMetricTrend value={null} />
@@ -218,8 +429,13 @@ export function ClientDetail({ client }: { client: Client }) {
                       )}
                     </div>
                     <Bar value={p.score ?? 0} />
-                    <p className="mt-1 text-[11px] text-ink-faint">{detailReason}</p>
-                  </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <p className="text-[11px] text-ink-faint">{detailReason}</p>
+                      <span className="shrink-0 font-mono text-[10px] font-semibold text-ink opacity-70 group-hover:opacity-100">
+                        Open breakdown →
+                      </span>
+                    </div>
+                  </Link>
                 );
               })}
             </div>
@@ -236,8 +452,12 @@ export function ClientDetail({ client }: { client: Client }) {
                 <strong className="text-ink">Recommended action:</strong> {rec.label} — {rec.rationale}
               </li>
               <li className="rounded-xl border border-paper-border bg-paper-soft px-3.5 py-2.5">
-                <strong className="text-ink">Workload &amp; scope:</strong> {workload.usedHours}/{workload.plannedHours} planned hrs used ({Math.round(workload.usedPct * 100)}%)
-                {workload.outOfScopeHours > 0 ? ` with ${workload.outOfScopeHours} out-of-scope hrs flagged.` : " — within monthly scope."}
+                <strong className="text-ink">Scope &amp; delivery:</strong> {scopeDeliveredUnits}/{scopePlannedUnits ?? 0} deliverables completed ({scopePct}%)
+                {scopeVariance > 0
+                  ? ` — +${scopeVariance} unit(s) over-delivered.`
+                  : workload.outOfScopeRequests > 0
+                    ? ` with ${workload.outOfScopeRequests} out-of-scope request(s) flagged.`
+                    : " — within monthly scope."}
               </li>
             </ul>
           </div>
@@ -246,30 +466,87 @@ export function ClientDetail({ client }: { client: Client }) {
         {/* Right: workload + gaps */}
         <div className="space-y-6 lg:col-span-2">
           <div className="card card-pad">
-            <h3 className="text-base font-bold tracking-[-0.02em]">Workload this month</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold tracking-[-0.02em]">Scope delivery this month</h3>
+              <Link
+                href={`/clients/${clientState.id}/health/delivery`}
+                className="font-mono text-[10px] font-semibold text-ink underline decoration-ink/30 underline-offset-4 hover:decoration-ink"
+              >
+                Full view →
+              </Link>
+            </div>
             <div className="mt-3 flex items-end justify-between">
               <div>
-                <div className="tnum text-3xl font-bold tracking-tight">{Math.round(workload.usedPct * 100)}%</div>
+                <div className="tnum text-3xl font-bold tracking-tight">{scopePct}%</div>
                 <div className="font-mono text-xs text-ink-faint">
-                  {workload.usedHours} / {workload.plannedHours} planned hrs
+                  {scopeDeliveredUnits} / {scopePlannedUnits ?? 0} planned deliverables
                 </div>
               </div>
-              {workload.overPlan ? (
-                <span className="chip-red"><AlertTriangle size={12} /> Over plan</span>
-              ) : workload.earlyAlert ? (
-                <span className="chip-amber">80%+ used</span>
+              {isOverDelivered ? (
+                <span className="chip-green">Over-delivered</span>
+              ) : isUnderDelivered ? (
+                <span className="chip-amber"><AlertTriangle size={12} /> Under-delivered</span>
               ) : (
-                <span className="chip-green">On plan</span>
+                <span className="chip-green">On scope</span>
               )}
             </div>
-            <div className="mt-3"><Bar value={workload.usedHours} max={workload.plannedHours} over={workload.overPlan} /></div>
+            <div className="mt-3"><Bar value={scopeDeliveredUnits} max={Math.max(1, scopePlannedUnits ?? 1)} over={scopeVariance > 0} /></div>
+
+            {/* Brief status & service breakdown snippet */}
+            {scopeDeliverySummary && (
+              <div className="mt-3.5 space-y-2.5 rounded-xl border border-paper-border bg-paper-soft p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[11px]">
+                  <span className="text-emerald-700 font-semibold">
+                    {scopeDeliverySummary.onTargetCount} on target
+                  </span>
+                  <span className="text-amber-700 font-semibold">
+                    {scopeDeliverySummary.overDeliveredCount} over
+                  </span>
+                  <span className="text-red-700 font-semibold">
+                    {scopeDeliverySummary.underDeliveredCount} behind
+                  </span>
+                </div>
+                {scopeDeliverySummary.byService && scopeDeliverySummary.byService.length > 0 && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {scopeDeliverySummary.byService.map((row) => (
+                      <div
+                        key={row.service}
+                        className="flex items-center justify-between rounded-lg border border-paper-border bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      >
+                        <span className="font-semibold text-ink">{row.service}</span>
+                        <span className="tnum text-ink-muted">
+                          {row.completed}/{row.planned ?? "—"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {scopeDeliverySummary.laggingTasks && scopeDeliverySummary.laggingTasks.length > 0 && (
+                  <div className="border-t border-paper-line pt-2 text-[11px] text-ink-muted">
+                    <span className="font-semibold text-ink">Behind:</span>{" "}
+                    {scopeDeliverySummary.laggingTasks.join(" · ")}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="mt-3 flex items-center justify-between text-xs">
-              <span className="text-ink-faint">Plan headroom</span>
+              <span className="text-ink-faint">Delivery variance</span>
+              <span className="tnum font-mono font-semibold text-ink">
+                {scopeVariance > 0
+                  ? `+${scopeVariance} over-delivered`
+                  : scopeVariance < 0
+                    ? `${Math.abs(scopeVariance)} remaining`
+                    : "On target"}
+              </span>
+            </div>
+            <div className="mt-2 flex items-center justify-between text-xs">
+              <span className="text-ink-faint">Remaining headroom</span>
               <HealthMetricTrend value={headroomPct} decimals={0} badge />
             </div>
             <div className="mt-2 flex items-center justify-between text-xs">
-              <span className="text-ink-faint">Unpaid out-of-scope</span>
-              <span className="tnum font-semibold">{workload.outOfScopeHours} hrs</span>
+              <span className="text-ink-faint">Out-of-scope requests</span>
+              <span className="tnum font-semibold">{workload.outOfScopeRequests} request(s)</span>
             </div>
             {workload.repeatedOutOfScope.length > 0 && (
               <div className="mt-3 rounded-xl border border-paper-border bg-paper-soft px-3 py-2.5 text-xs">
@@ -280,7 +557,7 @@ export function ClientDetail({ client }: { client: Client }) {
 
           <div className="card card-pad">
             <h3 className="text-base font-bold tracking-[-0.02em]">Extra requests</h3>
-            <p className="mt-0.5 text-xs text-ink-faint">Toggle scope or correct the hours — the workload updates.</p>
+            <p className="mt-0.5 text-xs text-ink-faint">Toggle in-scope vs out-of-scope — repeat requests trigger upsell signals.</p>
             <ul className="mt-3 space-y-2.5">
               {requests.length === 0 && <li className="text-xs text-ink-faint">No extra requests logged.</li>}
               {requests.map((r) => (
@@ -298,16 +575,9 @@ export function ClientDetail({ client }: { client: Client }) {
                     >
                       {r.inScope ? "In scope" : "Out of scope"}
                     </button>
-                    <div className="flex items-center gap-1 font-mono text-[11px] text-ink-faint">
-                      <input
-                        type="number"
-                        min={0}
-                        value={r.estimatedHours}
-                        onChange={(e) => setHours(r.id, Number(e.target.value))}
-                        className="inp tnum w-14 px-2 py-1 text-right text-xs"
-                      />
-                      hrs
-                    </div>
+                    <span className="font-mono text-[10px] uppercase text-ink-faint">
+                      {r.service} · {r.date}
+                    </span>
                   </div>
                 </li>
               ))}
@@ -316,17 +586,16 @@ export function ClientDetail({ client }: { client: Client }) {
         </div>
       </div>
 
-      {/* Service usage & gaps */}
+      {/* Service usage, gaps & team expansion plan */}
       <div className="mt-6 card card-pad">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-base font-bold tracking-[-0.02em]">Service usage and gaps</h3>
             <p className="mt-0.5 max-w-3xl text-xs text-ink-faint">
-              A delivery gap means contracted work is behind — it lowers health and is never pitched. An adoption gap is a
-              service the evidence says they need but don&apos;t buy — that&apos;s the expansion opportunity.
+              A delivery gap means contracted work is behind — it lowers health and is never pitched. An adoption gap or additional cross-sell (including GMB, ASO, and LLMs / AI Overviews / AI KPIs) forms the team&apos;s Upsell &amp; Cross-Sell plan.
             </p>
           </div>
-          <Link href={`/scope?client=${client.id}`} className="group btn-ghost shrink-0 px-3 py-1.5 text-xs">
+          <Link href={`/scope?client=${clientState.id}`} className="group btn-ghost shrink-0 px-3 py-1.5 text-xs">
             <Layers size={14} />
             <span>Open Scope Master</span>
             <ArrowRight size={13} className="arrow-bounce" />
@@ -369,9 +638,169 @@ export function ClientDetail({ client }: { client: Client }) {
                   </tr>
                 );
               })}
+              {/* Additional pitchable capabilities not yet in core client services */}
+              {(["gmb", "aso", "aisearch"] as ServiceKey[])
+                .filter((k) => !gaps.some((g) => g.key === k))
+                .map((k) => (
+                  <tr key={k} className="bg-paper-soft/40">
+                    <td className="py-3 pr-4">
+                      <div className="font-semibold">{serviceLabel(k)}</div>
+                      <div className="mt-0.5 max-w-sm text-[11px] text-ink-faint">
+                        Not contracted yet — ready for team Cross-Sell plan.
+                      </div>
+                    </td>
+                    <td className="py-3 pr-4 tnum text-ink-muted">—</td>
+                    <td className="py-3 pr-4 tnum text-ink-muted">—</td>
+                    <td className="py-3 pr-4 tnum text-ink-muted">1</td>
+                    <td className="py-3">
+                      <span className="chip-amber">Cross-sell ready · +1</span>
+                    </td>
+                  </tr>
+                ))}
             </tbody>
           </table>
         </div>
+
+        {/* Team Expansion Plan: Competitor & Existing/Additional Upsell & Cross-Sell Opportunities */}
+        {ops.length > 0 && (
+          <div className="mt-6 border-t border-paper-line pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-mono text-[11px] uppercase tracking-wider text-ink-faint">
+                  What can be pitched · Team expansion plan
+                </div>
+                <h4 className="mt-0.5 text-sm font-bold text-ink">
+                  Upsell &amp; Cross-Sell Opportunities (Competitor + Existing/Additional Analysis)
+                </h4>
+              </div>
+              <Link href="/opportunities" className="btn-secondary py-1.5 text-xs">
+                Open full pipeline →
+              </Link>
+            </div>
+
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {ops.map((o) => (
+                <div
+                  key={`${o.clientId}-${o.service}`}
+                  className={clsx(
+                    "rounded-xl border border-paper-border p-4 text-xs",
+                    o.blocked ? "bg-paper-soft/60 opacity-85" : "bg-white"
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={clsx(
+                          "rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase",
+                          o.opportunityKind === "Upsell"
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-purple-100 text-purple-800"
+                        )}
+                      >
+                        {o.opportunityKind}
+                      </span>
+                      <span className="font-bold text-ink">{o.serviceLabel}</span>
+                    </div>
+                    <span className="font-mono font-bold text-ink tnum">
+                      +{o.retainerLiftPct}% vs retainer
+                    </span>
+                  </div>
+
+                  <div className="mt-2 space-y-1.5">
+                    <div className="text-ink-muted">
+                      <strong className="text-ink">Current:</strong> {o.currentState}
+                    </div>
+                    <div className="text-ink">
+                      <strong>Plan:</strong> {o.recommendedPlan}
+                    </div>
+                    <div className="text-ink-faint">
+                      <strong className="text-ink-muted">Performance trigger:</strong>{" "}
+                      {o.performanceTrigger}
+                    </div>
+                    {o.competitorSignals.length > 0 && (
+                      <div className="flex items-start gap-1.5 text-ink-faint">
+                        <Globe size={12} className="mt-0.5 shrink-0" />
+                        <span>{o.competitorSignals.join(" · ")}</span>
+                      </div>
+                    )}
+                    {o.blocked && o.blockReason && (
+                      <div className="font-medium text-amber-700">
+                        Hold note: {o.blockReason}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Google Drive Folder & Live Master SEP */}
+      <div className="mt-6">
+        <ClientDrivePanel
+          clientId={clientState.id}
+          clientName={clientState.name}
+          clientDomain={resolvedDomain}
+          returnPath={`/clients/${clientState.id}`}
+          value={{
+            driveFolderId: clientState.dataSources?.driveFolderId ?? null,
+            driveFolderUrl: clientState.dataSources?.driveFolderUrl ?? null,
+            sheet: clientState.dataSources?.sheet ?? null,
+            sheetId: clientState.dataSources?.sheetId ?? null,
+            sheetUrl: clientState.dataSources?.sheetUrl ?? null,
+          }}
+          onChange={(next) => {
+            setClientState((prev) => ({
+              ...prev,
+              dataSources: {
+                ga4: prev.dataSources?.ga4 ?? null,
+                gsc: prev.dataSources?.gsc ?? null,
+                sheet: next.sheet,
+                driveFolderId: next.driveFolderId,
+                driveFolderUrl: next.driveFolderUrl,
+                sheetId: next.sheetId,
+                sheetUrl: next.sheetUrl,
+              },
+            }));
+            router.refresh();
+          }}
+          onSynced={() => router.refresh()}
+        />
+      </div>
+
+      {/* AI Executive Diagnosis */}
+      <div className="mt-6 card card-pad">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles size={16} className="text-ink" />
+            <h3 className="text-base font-bold tracking-[-0.02em]">AI Account Diagnosis &amp; 7-Day Action Plan</h3>
+          </div>
+          <div className="flex items-center gap-2">
+            {aiDiag && (
+              <span className="rounded-full border border-paper-border bg-paper-soft px-2.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+                {aiDiag.mode} · {aiDiag.cacheHit ? "Cached (₹0)" : `$${aiDiag.costUsd.toFixed(4)}`}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={runAiDiagnosis}
+              disabled={aiDiagLoading}
+              className="btn-primary px-3.5 py-1.5 text-xs disabled:opacity-50"
+            >
+              <Sparkles size={13} /> {aiDiagLoading ? "Analyzing…" : aiDiag ? "Refresh Diagnosis" : "Generate AI Diagnosis"}
+            </button>
+          </div>
+        </div>
+        {aiDiag ? (
+          <div className="mt-3 whitespace-pre-wrap rounded-xl border border-paper-border bg-paper-soft p-4 text-xs leading-relaxed text-ink">
+            {aiDiag.text}
+          </div>
+        ) : (
+          <p className="mt-1.5 text-xs text-ink-faint">
+            Synthesizes {clientState.name}&apos;s health score, 3-pillar blockers, scope delivery, and next moves (uses connected Gemini/Claude/OpenAI key or 0-token Pulse Brain fallback).
+          </p>
+        )}
       </div>
 
       {/* Live SERP check (SerpApi) */}
@@ -488,10 +917,27 @@ export function ClientDetail({ client }: { client: Client }) {
 
       {/* Draft panel */}
       <div className="mt-6 card overflow-hidden">
-        <div className="flex flex-wrap items-center gap-2 px-5 py-4 sm:px-6">
-          <FileText size={16} className="text-ink" />
-          <h3 className="text-base font-bold tracking-[-0.02em]">Draft</h3>
-          <span className="ml-1 text-xs text-ink-faint">AI writes this from the facts above — rules check it before it goes out.</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <FileText size={16} className="text-ink" />
+            <h3 className="text-base font-bold tracking-[-0.02em]">Draft</h3>
+            <span className="ml-1 text-xs text-ink-faint">AI writes this from the facts above — human approval required before sending.</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {aiDraftMeta && (
+              <span className="rounded-full border border-paper-border bg-paper-soft px-2.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+                {aiDraftMeta.mode} · {aiDraftMeta.cacheHit ? "Cached" : `$${aiDraftMeta.costUsd.toFixed(4)}`}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={runAiDraft}
+              disabled={aiDraftLoading}
+              className="btn-ghost px-3 py-1.5 text-xs disabled:opacity-50"
+            >
+              <Sparkles size={13} /> {aiDraftLoading ? "Drafting…" : "Polish with AI"}
+            </button>
+          </div>
         </div>
         <div className="hairline" />
         <div className="px-5 pt-4 sm:px-6">
@@ -547,6 +993,23 @@ export function ClientDetail({ client }: { client: Client }) {
           </div>
         </div>
       </div>
+
+      {editOpen && (
+        <EditProjectModal
+          client={clientState}
+          managers={managers}
+          canViewRetainer={canViewRetainer}
+          onClose={() => setEditOpen(false)}
+          onSaved={(updated) => {
+            setClientState(updated);
+            const nextDomain = getClientDomain(updated);
+            if (nextDomain) setSerpDomain(nextDomain);
+            setDraftText(null);
+            setEditOpen(false);
+            router.refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

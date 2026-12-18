@@ -23,26 +23,28 @@ export async function POST(req: Request) {
       history: body.history,
     });
 
-    // Record usage in AI Cost Governance log without blocking response unnecessarily
-    const ops = await readOpsState();
-    const tok = reply.tokensUsed;
-    ops.aiUsageLogs = [
-      {
-        id: `ai_pulse_${Date.now()}`,
-        provider: tok?.provider ?? "Pulse Brain",
-        model: tok?.model ?? "pulse-brain-v2",
-        operation: `Pulse Chat: ${question.slice(0, 60)}`,
-        clientId: reply.resolvedClientId || body.focusClientId || "portfolio",
-        inputTokens: tok?.input ?? 0,
-        outputTokens: tok?.output ?? 0,
-        costUsd: tok ? Number(((tok.input * 0.0000008 + tok.output * 0.000004)).toFixed(6)) : 0,
-        cacheHit: !tok,
-        fallbackUsed: !tok,
-        timestamp: new Date().toISOString(),
-      },
-      ...ops.aiUsageLogs,
-    ].slice(0, 120);
-    writeOpsState(ops).catch(() => {});
+    // AI Engine usage is already logged inside callConfiguredLlm() when live/cached LLM runs;
+    // log local Pulse Brain turns here so Settings > AI Cost Governance tracks every chat turn.
+    if (!reply.tokensUsed) {
+      const ops = await readOpsState();
+      ops.aiUsageLogs = [
+        {
+          id: `ai_pulse_${Date.now()}`,
+          provider: "Pulse Brain",
+          model: "pulse-brain-v2",
+          operation: `Pulse Chat: ${question.slice(0, 60)}`,
+          clientId: reply.resolvedClientId || body.focusClientId || "portfolio",
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          cacheHit: true,
+          fallbackUsed: true,
+          timestamp: new Date().toISOString(),
+        },
+        ...ops.aiUsageLogs,
+      ].slice(0, 120);
+      writeOpsState(ops).catch(() => {});
+    }
 
     return NextResponse.json({ ok: true, ...reply });
   } catch (err) {

@@ -22,7 +22,8 @@ export function buildDraft(
   view: ClientView,
   kind: DraftKind,
   forecast: ForecastResult,
-  topOpp: Opportunity | null
+  topOpp: Opportunity | null,
+  canViewRetainer = true
 ): Draft {
   const c = view.client;
   const am = c.accountManager.split(" ")[0];
@@ -74,16 +75,18 @@ ${am}`,
 
   if (kind === "scope") {
     const repeats = view.workload.repeatedOutOfScope[0];
-    const extra = view.workload.outOfScopeHours;
+    const extraReqs = view.workload.outOfScopeRequests;
+    const delivered = view.workload.deliveredUnits;
+    const planned = view.workload.plannedUnits;
     return {
       title: `A note on scope — ${c.name}`,
       body: `Hi [client],
 
 Happy to keep helping with the recent requests${repeats ? ` around ${labelFor(repeats.service)}` : ""} — we want to say yes to these.
 
-For visibility: these fall outside the current retainer (${formatMoney(c.retainer, c.currency)}/mo, ${c.plannedHours} hours), and this month they add up to about ${extra} hours of extra work. Rather than let that quietly eat into the plan, it makes sense to set it up properly as a small add-on so it gets the time it deserves.
+For visibility: our core retainer${canViewRetainer ? ` (${formatMoney(c.retainer, c.currency)}/mo)` : ""} covers ${planned} planned deliverables (${delivered} delivered so far this cycle), and this month there are ${extraReqs} additional out-of-scope request(s). Rather than let those dilute core delivery, it makes sense to slot them in properly as a structured add-on.
 
-I'll send a short proposal so we can keep this moving without slowing the core work. Let me know if that works.
+I'll send a short proposal so we can keep this moving without slowing the core deliverables. Let me know if that works.
 
 Best,
 ${am}`,
@@ -109,7 +112,7 @@ What we'd do
 • Fold it into the existing reporting so you see the impact against the same numbers.
 
 Commercials
-• Indicative add-on: ${formatMoney(op.monthlyPrice, op.currency)}/mo.
+• Proposed scope expansion: +${op.retainerLiftPct}% vs current monthly retainer (+${op.gapUnits} unit(s)/mo).
 • Based on comparable accounts and observed gaps, we expect strong adoption across priority search queries.
 
 If it's useful I'll put a one-pager together with the specifics.
@@ -130,8 +133,10 @@ function labelFor(key: string): string {
     technical: "technical / schema work",
     content: "extra content",
     offpage: "link building",
-    aisearch: "AI-search work",
+    aisearch: "LLMs, AI Overviews & AI KPIs (GEO)",
     local: "local SEO",
+    gmb: "Google Business Profile (GMB) optimization",
+    aso: "App Store Optimization (ASO)",
     digitalpr: "digital PR",
     cro: "CRO",
   };

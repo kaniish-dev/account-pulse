@@ -1,4 +1,5 @@
 import { computeBlueprintHealth } from "@/lib/blueprintHealth";
+import { getClientDomain } from "@/lib/domains";
 import { performanceScore, forecastClient } from "@/lib/engine";
 import { buildKeywordProjection, projectAuthorityMetric } from "@/lib/keywordForecast";
 import { getMonthlyAiSpend, getRolePermissions, readOpsState } from "@/lib/opsStore";
@@ -25,7 +26,7 @@ export async function buildBlueprintPayload(opts?: { lite?: "operations" }) {
       client: {
         id: c.id,
         name: c.name,
-        domain: c.dataSources?.gsc ?? `${c.id}.com`,
+        domain: getClientDomain(c) || `${c.id}.com`,
         industry: c.industry,
         accountManager: c.accountManager,
       },
@@ -82,7 +83,7 @@ export async function buildBlueprintPayload(opts?: { lite?: "operations" }) {
     clients: clients.map((c) => ({
       id: c.id,
       name: c.name,
-      domain: c.dataSources?.gsc ?? `${c.id}.com`,
+      domain: getClientDomain(c) || `${c.id}.com`,
       industry: c.industry,
       managerName: c.accountManager,
     })),

@@ -1,4 +1,4 @@
-export type ScopeServiceModule = "SEO" | "GEO" | "ASO" | "GMB" | "REDDIT";
+export type ScopeServiceModule = "SEO" | "GEO" | "ASO" | "GMB" | "REDDIT" | "SCRUB";
 
 export type ActivityCadence = "Monthly" | "One-time" | "Ongoing" | "Custom";
 
@@ -87,6 +87,14 @@ export interface ScopePlanItem {
   kpiPeriod?: string;
   isDemo?: boolean;
   custom?: boolean;
+  /** Standardized execution bucket (Content, On-Page, Off-Page, Technical, Digital PR, SEO, GEO, Reddit, SCRUB, GMB / ASO). */
+  executionBucket?: ExecutionBucket | string;
+  /** Optional comma-separated keywords to match custom tasks inside connected Sheets / Drive docs. */
+  sourceMatchKeywords?: string;
+  /** Last detected source note from Google Sheets / Drive scan. */
+  detectedSourceNote?: string;
+  /** Client or stakeholder feedback on this deliverable. */
+  feedback?: string;
   history: ScopeHistoryEntry[];
 }
 
@@ -110,6 +118,7 @@ export interface ScopeImplementationImpact {
   daPost: number | null;
   drPre: number | null;
   drPost: number | null;
+  projectedUpliftPct?: number | null;
   notes?: string;
 }
 
@@ -135,8 +144,9 @@ export const SERVICE_MODULES: {
   { key: "SEO", title: "SEO", subtitle: "Search Engine Optimization" },
   { key: "GEO", title: "GEO", subtitle: "AI Search Visibility" },
   { key: "ASO", title: "ASO", subtitle: "App Store Optimization" },
-  { key: "GMB", title: "GMB / GBP", subtitle: "Google Business Profile" },
+  { key: "GMB", title: "GMB / GBP", subtitle: "Google Business Profile & Hyper-local" },
   { key: "REDDIT", title: "Reddit", subtitle: "Community & Subreddit Growth" },
+  { key: "SCRUB", title: "SCRUB", subtitle: "Reviews, Aggregators & Business Directories" },
 ];
 
 export const SCOPE_STATUSES: ScopeStatus[] = [
@@ -703,19 +713,461 @@ export const DEFAULT_ACTIVITY_MASTER: ActivityMasterItem[] = [
     id: "reddit-mention-monitoring",
     service: "REDDIT",
     category: "Monitoring & Sentiment",
-    name: "Reddit brand & competitor monitoring",
-    description: "Track brand mentions, recurring customer questions and thread rankings in Google & AI search.",
+    name: "Reddit brand, competitor & sentiment analysis",
+    description: "Track brand mentions, recurring customer questions, sentiment analysis and thread rankings in Google & AI search.",
     unit: "reports",
     cadence: "Monthly",
-    evidenceRequirement: "Mention & thread log",
+    evidenceRequirement: "Sentiment & thread log",
+  },
+  {
+    id: "reddit-thread-content-creation",
+    service: "REDDIT",
+    category: "Content Creation",
+    name: "Reddit threads content creation",
+    description: "Draft authentic, rule-compliant Reddit thread copy tailored to target subreddits.",
+    unit: "drafts",
+    cadence: "Monthly",
+    evidenceRequirement: "Approved thread copy doc",
+    sharedServices: ["GEO"],
+  },
+  {
+    id: "reddit-comment-content-creation",
+    service: "REDDIT",
+    category: "Content Creation",
+    name: "Reddit comments content creation",
+    description: "Draft helpful, transparent Reddit comment replies for active niche discussions.",
+    unit: "drafts",
+    cadence: "Monthly",
+    evidenceRequirement: "Approved comment copy doc",
+    sharedServices: ["GEO"],
+  },
+
+  // ── 6. SEO — Detailed Strategy, Content, Architecture, Technical & Migration ──
+  {
+    id: "seo-blog-content-strategy",
+    service: "SEO",
+    category: "Content Strategy",
+    name: "Blog content strategy",
+    description: "Plan monthly blog content calendar, topic clusters, search intent and priority angles.",
+    unit: "strategies",
+    cadence: "Monthly",
+    evidenceRequirement: "Blog strategy sheet / doc",
+    sharedServices: ["GEO"],
+  },
+  {
+    id: "seo-pillar-content-strategy",
+    service: "SEO",
+    category: "Content Strategy",
+    name: "Pillar page content strategy",
+    description: "Define pillar page architecture, cluster topics, intent ecosystem and commercial goals.",
+    unit: "strategies",
+    cadence: "Monthly",
+    evidenceRequirement: "Pillar strategy doc",
+    sharedServices: ["GEO"],
+  },
+  {
+    id: "seo-blog-topic-research",
+    service: "SEO",
+    category: "Research & Strategy",
+    name: "Blog topic research",
+    description: "Discover high-opportunity blog topics from search demand, PAA and competitor gaps.",
+    unit: "topics",
+    cadence: "Monthly",
+    evidenceRequirement: "Topic research sheet",
+  },
+  {
+    id: "seo-content-outline",
+    service: "SEO",
+    category: "Content",
+    name: "Content outline & content define",
+    description: "Create detailed heading structure, semantic keywords, FAQs and intent brief for writers.",
+    unit: "outlines",
+    cadence: "Monthly",
+    evidenceRequirement: "Content brief / outline docs",
+  },
+  {
+    id: "seo-pillar-content-creation",
+    service: "SEO",
+    category: "Content",
+    name: "Pillar page content creation",
+    description: "Write comprehensive, conversion-ready pillar page copy aligned to search & AI intent.",
+    unit: "pages",
+    cadence: "Monthly",
+    evidenceRequirement: "Draft doc / live pillar URL",
+    sharedServices: ["GEO"],
+  },
+  {
+    id: "seo-guest-post-content-creation",
+    service: "SEO",
+    category: "Content",
+    name: "Guest post content creation",
+    description: "Write editorial guest post articles tailored to target publication guidelines and anchor context.",
+    unit: "articles",
+    cadence: "Monthly",
+    evidenceRequirement: "Guest post draft / live URL",
+  },
+  {
+    id: "seo-backlink-content-creation",
+    service: "SEO",
+    category: "Content",
+    name: "Backlink & off-page content creation",
+    description: "Create contextual supporting copy, bios and niche snippets for backlink activities.",
+    unit: "pieces",
+    cadence: "Monthly",
+    evidenceRequirement: "Content doc / placement URLs",
+  },
+  {
+    id: "seo-content-qc",
+    service: "SEO",
+    category: "Content & QA",
+    name: "Content QC & published page QC",
+    description: "Review draft accuracy, tone, EEAT, links, formatting and live published page rendering.",
+    unit: "pages",
+    cadence: "Monthly",
+    evidenceRequirement: "QC checklist / live URLs",
+  },
+  {
+    id: "seo-cta-cro-suggestions",
+    service: "SEO",
+    category: "On-Page Optimisation",
+    name: "CTA / CRO suggestions",
+    description: "Recommend above-the-fold CTAs, lead magnets, trust blocks and funnel improvements.",
+    unit: "pages",
+    cadence: "Monthly",
+    evidenceRequirement: "CRO suggestion doc / mockup",
+  },
+  {
+    id: "seo-interlinking-suggestions",
+    service: "SEO",
+    category: "On-Page Optimisation",
+    name: "Interlinking suggestions",
+    description: "Map internal anchor text and hub-to-spoke link opportunities across priority pages.",
+    unit: "suggestions",
+    cadence: "Monthly",
+    evidenceRequirement: "Interlinking matrix",
+  },
+  {
+    id: "seo-silo-structure-review",
+    service: "SEO",
+    category: "Content & Architecture",
+    name: "Silo structure review & intent ecosystem",
+    description: "Audit URL hierarchy, topic silos, cannibalization and buyer-journey intent mapping.",
+    unit: "reviews",
+    cadence: "One-time",
+    evidenceRequirement: "Silo & intent ecosystem map",
+  },
+  {
+    id: "seo-detailed-competitor-analysis",
+    service: "SEO",
+    category: "Research & Audit",
+    name: "Detailed competitor analysis",
+    description: "Benchmark competitor organic traffic, content gaps, backlinks, SERP features and DR.",
+    unit: "reports",
+    cadence: "Monthly",
+    evidenceRequirement: "Competitor analysis deck / sheet",
+  },
+  {
+    id: "seo-migration-planning",
+    service: "SEO",
+    category: "Technical SEO",
+    name: "Migration planning & checklist",
+    description: "Prepare URL redirect maps, staging crawl checks, canonicals and pre/post-launch migration checklist.",
+    unit: "checklists",
+    cadence: "One-time",
+    evidenceRequirement: "Migration checklist & redirect sheet",
+  },
+  {
+    id: "geo-prompt-competitor-research",
+    service: "GEO",
+    category: "Research & Audit",
+    name: "GEO prompt research & competitor analysis",
+    description: "Research buyer prompts across ChatGPT, Perplexity, Claude, Gemini and benchmark competitor citations.",
+    unit: "reports",
+    cadence: "Monthly",
+    evidenceRequirement: "GEO prompt & competitor matrix",
+  },
+  {
+    id: "gmb-hyperlocal-keyword-research",
+    service: "GMB",
+    category: "Research & Tracking Setup for GMB",
+    name: "Hyper-local keyword research (GMB)",
+    description: "Research city, neighborhood and near-me hyper-local keywords for GBP categories, posts and landing pages.",
+    unit: "keyword sets",
+    cadence: "Monthly",
+    evidenceRequirement: "Hyper-local keyword sheet",
+  },
+  {
+    id: "gmb-post-content-images",
+    service: "GMB",
+    category: "Listing Optimization",
+    name: "GMB post content creation & images",
+    description: "Write local GBP update/offer copy and prepare compliant GBP posting images.",
+    unit: "posts",
+    cadence: "Monthly",
+    evidenceRequirement: "GBP post copy & image links",
+  },
+  {
+    id: "gmb-backlinks-pr",
+    service: "GMB",
+    category: "Authority Building",
+    name: "Backlink activities & PR for GMB",
+    description: "Build local citations, geo-relevant backlinks and local PR placements pointing to GBP/location pages.",
+    unit: "links / PRs",
+    cadence: "Monthly",
+    evidenceRequirement: "Live local link / PR URLs",
+  },
+
+  // ── 7. SCRUB — Reviews, Aggregators & Business Directories ──
+  {
+    id: "scrub-review-content-creation",
+    service: "SCRUB",
+    category: "Review Content",
+    name: "SCRUB review content creation",
+    description: "Prepare authentic, platform-compliant review & profile copy for Amazon, hotel booking platforms, aggregators and directories.",
+    unit: "drafts",
+    cadence: "Monthly",
+    evidenceRequirement: "Approved review copy sheet",
+  },
+  {
+    id: "scrub-amazon-reviews",
+    service: "SCRUB",
+    category: "Marketplace Reviews",
+    name: "Review postings – Amazon",
+    description: "Coordinate and track verified marketplace review postings & responses on Amazon.",
+    unit: "reviews",
+    cadence: "Monthly",
+    evidenceRequirement: "Live Amazon review links / log",
+  },
+  {
+    id: "scrub-hotel-booking-reviews",
+    service: "SCRUB",
+    category: "Hospitality & Booking",
+    name: "Review postings – Hotel booking platforms",
+    description: "Track review postings and brand responses across hotel booking & travel platforms.",
+    unit: "reviews",
+    cadence: "Monthly",
+    evidenceRequirement: "Live booking platform review log",
+  },
+  {
+    id: "scrub-aggregator-reviews",
+    service: "SCRUB",
+    category: "Aggregators & Third-Party",
+    name: "Review postings – Third-party & aggregators",
+    description: "Manage listings, third-party review postings and sentiment on industry aggregators.",
+    unit: "postings",
+    cadence: "Monthly",
+    evidenceRequirement: "Aggregator live URLs",
+  },
+  {
+    id: "scrub-business-directories",
+    service: "SCRUB",
+    category: "Business Directories",
+    name: "Business directory postings & citations",
+    description: "Submit and maintain consistent brand profiles & reviews across business directories.",
+    unit: "listings",
+    cadence: "Monthly",
+    evidenceRequirement: "Directory live URLs",
   },
 ];
+
+export type ExecutionBucket =
+  | "Content"
+  | "On-Page"
+  | "Off-Page"
+  | "Technical"
+  | "Digital PR"
+  | "SEO"
+  | "GEO"
+  | "Reddit"
+  | "SCRUB"
+  | "GMB / ASO";
+
+export interface BucketPresetTask {
+  name: string;
+  unit: string;
+  activityId?: string;
+  defaultKeywords?: string;
+}
+
+export interface ExecutionBucketMeta {
+  key: ExecutionBucket;
+  label: string;
+  defaultService: ScopeServiceModule;
+  description: string;
+  presets: BucketPresetTask[];
+}
+
+export const EXECUTION_BUCKETS: ExecutionBucketMeta[] = [
+  {
+    key: "Content",
+    label: "Content",
+    defaultService: "SEO",
+    description: "Blog & pillar content strategies, outlines, guest post/backlink content & QC.",
+    presets: [
+      { name: "Blog content strategy", unit: "strategies", activityId: "seo-blog-content-strategy", defaultKeywords: "blog content strategy, content strategy, topic" },
+      { name: "Pillar page content strategy", unit: "strategies", activityId: "seo-pillar-content-strategy", defaultKeywords: "pillar strategy, pillar page" },
+      { name: "Content outline & content define", unit: "outlines", activityId: "seo-content-outline", defaultKeywords: "content outline, content define, brief" },
+      { name: "Website / blog content creation", unit: "blogs", activityId: "seo-new-blog-content", defaultKeywords: "website content, blog content, article" },
+      { name: "Pillar page content creation", unit: "pages", activityId: "seo-pillar-content-creation", defaultKeywords: "pillar page, pillar content" },
+      { name: "Guest post content creation", unit: "articles", activityId: "seo-guest-post-content-creation", defaultKeywords: "guest post content, gp content" },
+      { name: "Backlink & off-page content creation", unit: "pieces", activityId: "seo-backlink-content-creation", defaultKeywords: "backlink content, off-page content" },
+      { name: "Content QC & published page QC", unit: "pages", activityId: "seo-content-qc", defaultKeywords: "content qc, publish page qc, published qc" },
+    ],
+  },
+  {
+    key: "On-Page",
+    label: "On-Page",
+    defaultService: "SEO",
+    description: "On-page optimization, CTA/CRO, interlinking, silo/intent, schema & citations.",
+    presets: [
+      { name: "On-page optimization", unit: "pages", activityId: "seo-existing-page-opt", defaultKeywords: "on-page, meta, heading" },
+      { name: "CTA / CRO suggestions", unit: "pages", activityId: "seo-cta-cro-suggestions", defaultKeywords: "cta, cro, conversion" },
+      { name: "Interlinking suggestions", unit: "suggestions", activityId: "seo-interlinking-suggestions", defaultKeywords: "interlinking, internal link" },
+      { name: "Silo structure & intent ecosystem", unit: "reviews", activityId: "seo-silo-structure-review", defaultKeywords: "silo, intent ecosystem" },
+      { name: "Citation & schema updates", unit: "pages", activityId: "custom-citation-schema", defaultKeywords: "citation, schema, scb, json-ld" },
+      { name: "Published page QC", unit: "pages", activityId: "seo-content-qc", defaultKeywords: "publish page qc, page qc" },
+    ],
+  },
+  {
+    key: "Off-Page",
+    label: "Off-Page",
+    defaultService: "SEO",
+    description: "Backlinks built, guest posts, and authority placements.",
+    presets: [
+      { name: "Backlinks built", unit: "links", activityId: "seo-contextual-links", defaultKeywords: "backlink, contextual link, off-page" },
+      { name: "Guest posts", unit: "posts", activityId: "seo-guest-post", defaultKeywords: "guest post, gp, outreach" },
+      { name: "Brand mentions & citations", unit: "mentions", activityId: "seo-crafted-links", defaultKeywords: "brand mention, citation" },
+    ],
+  },
+  {
+    key: "Technical",
+    label: "Technical",
+    defaultService: "SEO",
+    description: "SEO technical audit, migration checklist/planning, crawl & Core Web Vitals.",
+    presets: [
+      { name: "SEO technical audit", unit: "audits", activityId: "seo-technical-onpage", defaultKeywords: "technical audit, crawl, canonical, indexing" },
+      { name: "Migration planning & checklist", unit: "checklists", activityId: "seo-migration-planning", defaultKeywords: "migration, redirect, checklist" },
+      { name: "Core Web Vitals / speed fixes", unit: "pages", activityId: "seo-technical-onpage", defaultKeywords: "cwv, pagespeed, lcp, cls" },
+    ],
+  },
+  {
+    key: "Digital PR",
+    label: "Digital PR",
+    defaultService: "GEO",
+    description: "Editorial PRs, journalist pitches, and high-DR features.",
+    presets: [
+      { name: "Editorial PRs", unit: "PRs", activityId: "geo-editorial-prs", defaultKeywords: "editorial pr, digital pr, press, pr" },
+      { name: "Journalist / HARO outreach", unit: "pitches", activityId: "custom-pr-outreach", defaultKeywords: "journalist, haro, media mention" },
+    ],
+  },
+  {
+    key: "SEO",
+    label: "SEO",
+    defaultService: "SEO",
+    description: "Keyword research, blog topic research, competitor analysis & reporting.",
+    presets: [
+      { name: "Keyword research", unit: "keyword sets", activityId: "seo-keyword-perf-tracking", defaultKeywords: "keyword research, keyword tracker, serp" },
+      { name: "Blog topic research", unit: "topics", activityId: "seo-blog-topic-research", defaultKeywords: "blog topic, topic research" },
+      { name: "Detailed competitor analysis", unit: "reports", activityId: "seo-detailed-competitor-analysis", defaultKeywords: "competitor analysis, competitor, gap" },
+    ],
+  },
+  {
+    key: "GEO",
+    label: "GEO",
+    defaultService: "GEO",
+    description: "GEO prompt research, competitor analysis, AI Overviews & LLM citations.",
+    presets: [
+      { name: "GEO prompt research & competitor analysis", unit: "reports", activityId: "geo-prompt-competitor-research", defaultKeywords: "geo prompt, ai competitor, radar37" },
+      { name: "AI / LLM citations & listicles", unit: "citations", activityId: "geo-brand-mentions-listicles", defaultKeywords: "geo, ai overview, llm, chatgpt, perplexity" },
+      { name: "AI visibility monitoring", unit: "prompt checks", activityId: "geo-ai-visibility-monitoring", defaultKeywords: "prompt, ai visibility, citation" },
+    ],
+  },
+  {
+    key: "Reddit",
+    label: "Reddit",
+    defaultService: "REDDIT",
+    description: "Reddit threads & comments (content + live postings) and sentiment analysis.",
+    presets: [
+      { name: "Reddit threads content creation", unit: "drafts", activityId: "reddit-thread-content-creation", defaultKeywords: "reddit thread content, thread draft" },
+      { name: "Reddit threads posting (live)", unit: "threads", activityId: "reddit-organic-threads", defaultKeywords: "reddit thread, subreddit, posting" },
+      { name: "Reddit comments content creation", unit: "drafts", activityId: "reddit-comment-content-creation", defaultKeywords: "reddit comment content, comment draft" },
+      { name: "Reddit comments posting (live)", unit: "comments", activityId: "reddit-helpful-comments", defaultKeywords: "reddit comment, reply" },
+      { name: "Reddit sentiment analysis", unit: "reports", activityId: "reddit-mention-monitoring", defaultKeywords: "reddit sentiment, sentiment analysis" },
+    ],
+  },
+  {
+    key: "SCRUB",
+    label: "SCRUB",
+    defaultService: "SCRUB",
+    description: "Review content & postings across Amazon, hotels, aggregators & directories.",
+    presets: [
+      { name: "SCRUB review content creation", unit: "drafts", activityId: "scrub-review-content-creation", defaultKeywords: "review content, scrub content" },
+      { name: "Review postings – Amazon", unit: "reviews", activityId: "scrub-amazon-reviews", defaultKeywords: "amazon, amazon review, scrub" },
+      { name: "Review postings – Hotel booking platforms", unit: "reviews", activityId: "scrub-hotel-booking-reviews", defaultKeywords: "hotel, booking, tripadvisor, scrub" },
+      { name: "Review postings – Aggregators & 3rd-party", unit: "postings", activityId: "scrub-aggregator-reviews", defaultKeywords: "aggregator, third-party, 3rd party, scrub" },
+      { name: "Business directory postings", unit: "listings", activityId: "scrub-business-directories", defaultKeywords: "directory, business directory, citation" },
+    ],
+  },
+  {
+    key: "GMB / ASO",
+    label: "GMB / ASO",
+    defaultService: "GMB",
+    description: "GMB listing (one-time/ongoing), audit, posts/images, hyper-local, GMB links/PR & ASO.",
+    presets: [
+      { name: "GMB audit & listing optimization (1-time/ongoing)", unit: "audits", activityId: "gmb-profile-audit", defaultKeywords: "gmb audit, listing optimization, title, description, product date, service category" },
+      { name: "GMB post content & posting images", unit: "posts", activityId: "gmb-post-content-images", defaultKeywords: "gmb post, gbp post, posting images" },
+      { name: "Hyper-local keyword research (GMB)", unit: "keyword sets", activityId: "gmb-hyperlocal-keyword-research", defaultKeywords: "hyper-local, hyperlocal, gmb keyword" },
+      { name: "Backlink activities & PR for GMB", unit: "links / PRs", activityId: "gmb-backlinks-pr", defaultKeywords: "gmb backlink, pr for gmb, local citation" },
+      { name: "ASO listing & keyword updates", unit: "updates", activityId: "aso-metadata-opt", defaultKeywords: "aso, play store, app store" },
+    ],
+  },
+];
+
+export function resolveExecutionBucket(
+  item: Pick<ScopePlanItem, "executionBucket" | "category" | "service" | "activityName">
+): ExecutionBucket {
+  const explicit = (item.executionBucket ?? "").trim();
+  const valid = EXECUTION_BUCKETS.find((b) => b.key.toLowerCase() === explicit.toLowerCase());
+  if (valid) return valid.key;
+
+  const text = `${item.category} ${item.activityName}`.toLowerCase();
+  if (item.service === "SCRUB" || /\bscrub\b|amazon review|hotel booking|aggregator|business director|review posting/.test(text)) {
+    return "SCRUB";
+  }
+  if (item.service === "REDDIT" || /reddit|subreddit/.test(text)) return "Reddit";
+  if (item.service === "GMB" || item.service === "ASO" || /gmb|gbp|aso|store listing|hyper-?local/.test(text)) {
+    return "GMB / ASO";
+  }
+  if (/digital pr|editorial pr|\bpr\b|press/.test(text)) return "Digital PR";
+  if (/off-page|backlink|guest post|\bgp\b|link building/.test(text)) return "Off-Page";
+  if (/on-page|\bscb\b|schema|meta|internal link|interlink|\bcro\b|\bcta\b|silo|intent ecosystem|citation/.test(text)) return "On-Page";
+  if (/technical|crawl|index|cwv|speed|redirect|canonical|migration/.test(text)) return "Technical";
+  if (/content|blog|article|lineup|outline|pillar|qc/.test(text)) return "Content";
+  if (item.service === "GEO" || /\bgeo\b|\bllm\b|ai overview|ai citation|prompt/.test(text)) return "GEO";
+  return "SEO";
+}
+
+export interface BucketSummary {
+  items: number;
+  planned: number | null;
+  completed: number;
+  completionRatePct: number | null;
+  deliveryHealthPct: number | null;
+  underDelivered: number;
+  onTarget: number;
+  overDelivered: number;
+}
 
 export interface ScopeSummary {
   totalItems: number;
   plannedTotal: number | null;
   completedTotal: number;
   completionRatePct: number | null; // null when no planned targets set (shown as N/A, never 0)
+  deliveryHealthPct: number | null; // equal-weighted average of min(100%, completed/planned) across scoped tasks
+  underDeliveredCount: number;
+  onTargetCount: number;
+  overDeliveredCount: number;
+  overDeliveredUnits: number;
   pendingCount: number;
   overdueCount: number;
   completedCount: number;
@@ -730,12 +1182,14 @@ export interface ScopeSummary {
       completionRatePct: number | null;
     }
   >;
+  byBucket: Record<ExecutionBucket, BucketSummary>;
 }
 
 /**
- * Computes deduplicated planned vs completed totals, pending/overdue counts,
- * and completion rates. Shared deliverables mapped to multiple services (e.g. SEO + GEO)
- * are counted ONCE in combined totals unless `separatelyContracted` is true.
+ * Computes deduplicated planned vs completed totals, equal-weighted delivery health,
+ * under/on/over-delivery counts, and per-service + per-bucket breakdowns.
+ * Shared deliverables mapped to multiple services (e.g. SEO + GEO) are counted ONCE
+ * in combined totals unless `separatelyContracted` is true.
  * Missing targets yield `null` (rendered as N/A, never treated as zero).
  */
 export function computeScopeSummary(items: ScopePlanItem[], todayISO: string): ScopeSummary {
@@ -750,12 +1204,20 @@ export function computeScopeSummary(items: ScopePlanItem[], todayISO: string): S
   let blockedCount = 0;
   let sharedDedupedCount = 0;
 
+  let healthRatioSum = 0;
+  let healthRatioCount = 0;
+  let underDeliveredCount = 0;
+  let onTargetCount = 0;
+  let overDeliveredCount = 0;
+  let overDeliveredUnits = 0;
+
   const byService: ScopeSummary["byService"] = {
     SEO: { items: 0, planned: null, completed: 0, completionRatePct: null },
     GEO: { items: 0, planned: null, completed: 0, completionRatePct: null },
     ASO: { items: 0, planned: null, completed: 0, completionRatePct: null },
     GMB: { items: 0, planned: null, completed: 0, completionRatePct: null },
     REDDIT: { items: 0, planned: null, completed: 0, completionRatePct: null },
+    SCRUB: { items: 0, planned: null, completed: 0, completionRatePct: null },
   };
   const servicePlannedAcc: Record<ScopeServiceModule, { sum: number; has: boolean }> = {
     SEO: { sum: 0, has: false },
@@ -763,7 +1225,27 @@ export function computeScopeSummary(items: ScopePlanItem[], todayISO: string): S
     ASO: { sum: 0, has: false },
     GMB: { sum: 0, has: false },
     REDDIT: { sum: 0, has: false },
+    SCRUB: { sum: 0, has: false },
   };
+
+  const byBucket = {} as Record<ExecutionBucket, BucketSummary>;
+  const bucketAcc = {} as Record<
+    ExecutionBucket,
+    { plannedSum: number; hasPlanned: boolean; ratioSum: number; ratioCount: number }
+  >;
+  for (const b of EXECUTION_BUCKETS) {
+    byBucket[b.key] = {
+      items: 0,
+      planned: null,
+      completed: 0,
+      completionRatePct: null,
+      deliveryHealthPct: null,
+      underDelivered: 0,
+      onTarget: 0,
+      overDelivered: 0,
+    };
+    bucketAcc[b.key] = { plannedSum: 0, hasPlanned: false, ratioSum: 0, ratioCount: 0 };
+  }
 
   for (const item of active) {
     const p = item.plannedQuantity !== null && item.plannedQuantity > 0 ? item.plannedQuantity : null;
@@ -778,6 +1260,17 @@ export function computeScopeSummary(items: ScopePlanItem[], todayISO: string): S
     if (p !== null) {
       hasAnyPlanned = true;
       plannedSum += p * mult;
+      const ratio = Math.min(1, c / p);
+      healthRatioSum += ratio;
+      healthRatioCount++;
+      if (c > p) {
+        overDeliveredCount++;
+        overDeliveredUnits += (c - p) * mult;
+      } else if (c === p) {
+        onTargetCount++;
+      } else {
+        underDeliveredCount++;
+      }
     }
     completedSum += c * mult;
 
@@ -804,29 +1297,62 @@ export function computeScopeSummary(items: ScopePlanItem[], todayISO: string): S
       }
       byService[svc].completed += c;
     }
+
+    // Execution bucket attribution
+    const bucket = resolveExecutionBucket(item);
+    byBucket[bucket].items++;
+    byBucket[bucket].completed += c;
+    if (p !== null) {
+      bucketAcc[bucket].hasPlanned = true;
+      bucketAcc[bucket].plannedSum += p;
+      bucketAcc[bucket].ratioSum += Math.min(1, c / p);
+      bucketAcc[bucket].ratioCount++;
+      if (c > p) byBucket[bucket].overDelivered++;
+      else if (c === p) byBucket[bucket].onTarget++;
+      else byBucket[bucket].underDelivered++;
+    }
   }
 
-  for (const svc of ["SEO", "GEO", "ASO", "GMB", "REDDIT"] as ScopeServiceModule[]) {
+  for (const svc of ["SEO", "GEO", "ASO", "GMB", "REDDIT", "SCRUB"] as ScopeServiceModule[]) {
     const acc = servicePlannedAcc[svc];
     byService[svc].planned = acc.has ? acc.sum : null;
     byService[svc].completionRatePct =
       acc.has && acc.sum > 0 ? Math.round((byService[svc].completed / acc.sum) * 1000) / 10 : null;
   }
 
+  for (const b of EXECUTION_BUCKETS) {
+    const acc = bucketAcc[b.key];
+    byBucket[b.key].planned = acc.hasPlanned ? acc.plannedSum : null;
+    byBucket[b.key].completionRatePct =
+      acc.hasPlanned && acc.plannedSum > 0
+        ? Math.round((byBucket[b.key].completed / acc.plannedSum) * 1000) / 10
+        : null;
+    byBucket[b.key].deliveryHealthPct =
+      acc.ratioCount > 0 ? Math.round((acc.ratioSum / acc.ratioCount) * 1000) / 10 : null;
+  }
+
   const plannedTotal = hasAnyPlanned ? plannedSum : null;
   const completionRatePct =
     plannedTotal !== null && plannedTotal > 0 ? Math.round((completedSum / plannedTotal) * 1000) / 10 : null;
+  const deliveryHealthPct =
+    healthRatioCount > 0 ? Math.round((healthRatioSum / healthRatioCount) * 1000) / 10 : null;
 
   return {
     totalItems: active.length,
     plannedTotal,
     completedTotal: completedSum,
     completionRatePct,
+    deliveryHealthPct,
+    underDeliveredCount,
+    onTargetCount,
+    overDeliveredCount,
+    overDeliveredUnits,
     pendingCount,
     overdueCount,
     completedCount,
     blockedCount,
     sharedDedupedCount,
     byService,
+    byBucket,
   };
 }

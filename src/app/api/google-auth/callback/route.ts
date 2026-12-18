@@ -9,22 +9,36 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function sanitizeReturnPath(raw: string | null): string {
+  if (!raw) return "/settings";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/settings";
+  return trimmed;
+}
+
+function redirectWithParam(req: NextRequest, basePath: string, key: string, value: string) {
+  const sep = basePath.includes("?") ? "&" : "?";
+  return NextResponse.redirect(
+    new URL(`${basePath}${sep}${key}=${encodeURIComponent(value)}`, req.url)
+  );
+}
+
 export async function GET(req: NextRequest) {
+  const returnTo = sanitizeReturnPath(req.nextUrl.searchParams.get("state"));
+
   const errorParam = req.nextUrl.searchParams.get("error");
   if (errorParam) {
-    return NextResponse.redirect(
-      new URL(`/settings?ga_gsc_error=${encodeURIComponent(errorParam)}`, req.url)
-    );
+    return redirectWithParam(req, returnTo, "ga_gsc_error", errorParam);
   }
 
   const code = req.nextUrl.searchParams.get("code");
   if (!code) {
-    return NextResponse.redirect(new URL("/settings?ga_gsc_error=missing_code", req.url));
+    return redirectWithParam(req, returnTo, "ga_gsc_error", "missing_code");
   }
 
   const { clientId, clientSecret } = await getOAuthClientCredentials();
   if (!clientId || !clientSecret) {
-    return NextResponse.redirect(new URL("/settings?ga_gsc_error=missing_oauth_client", req.url));
+    return redirectWithParam(req, returnTo, "ga_gsc_error", "missing_oauth_client");
   }
 
   const redirectUri = `${req.nextUrl.origin}/api/google-auth/callback`;
@@ -42,7 +56,7 @@ export async function GET(req: NextRequest) {
   });
 
   if (!tokenRes.ok) {
-    return NextResponse.redirect(new URL("/settings?ga_gsc_error=token_exchange_failed", req.url));
+    return redirectWithParam(req, returnTo, "ga_gsc_error", "token_exchange_failed");
   }
 
   const data = (await tokenRes.json()) as {
@@ -51,7 +65,7 @@ export async function GET(req: NextRequest) {
     expires_in?: number;
   };
   if (!data.access_token) {
-    return NextResponse.redirect(new URL("/settings?ga_gsc_error=no_access_token", req.url));
+    return redirectWithParam(req, returnTo, "ga_gsc_error", "no_access_token");
   }
 
   let email: string | undefined;
@@ -74,7 +88,7 @@ export async function GET(req: NextRequest) {
   };
   await writeOAuthTokens(tokenPayload).catch(() => {});
 
-  const response = NextResponse.redirect(new URL("/settings?ga_gsc=connected", req.url));
+  const response = redirectWithParam(req, returnTo, "ga_gsc", "connected");
   response.cookies.set(
     OAUTH_COOKIE_NAME,
     Buffer.from(JSON.stringify(tokenPayload)).toString("base64url"),

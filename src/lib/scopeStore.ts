@@ -2,6 +2,7 @@ import { promises as fs } from "fs";
 import { DATA_DIR, dataFilePath } from "./runtimeData";
 import {
   DEFAULT_ACTIVITY_MASTER,
+  computeScopeSummary,
   type ActivityMasterItem,
   type ClientProperty,
   type GeoVisibilityEntry,
@@ -9,6 +10,7 @@ import {
   type ScopePlanItem,
   type ScopeRole,
   type ScopeServiceModule,
+  type ScopeSummary,
 } from "./scopeMaster";
 
 const SCOPE_FILE = dataFilePath("scope-master.json");
@@ -384,4 +386,28 @@ export function roleCan(role: ScopeRole, action: "catalogue" | "plan" | "execute
   if (role === "client") return false;
   if (role === "team") return action === "execute";
   return true;
+}
+
+/**
+ * Compute per-client Monthly Scope delivery summaries for the active period.
+ */
+export async function getClientScopeSummaryMap(
+  period = "2026-12"
+): Promise<Record<string, ScopeSummary>> {
+  const store = await readScopeStore();
+  const todayISO = new Date().toISOString().slice(0, 10);
+  const byClient = new Map<string, ScopePlanItem[]>();
+
+  for (const item of store.items) {
+    if (period !== "all" && item.period !== period) continue;
+    const list = byClient.get(item.clientId) ?? [];
+    list.push(item);
+    byClient.set(item.clientId, list);
+  }
+
+  const out: Record<string, ScopeSummary> = {};
+  for (const [cid, list] of byClient.entries()) {
+    out[cid] = computeScopeSummary(list, todayISO);
+  }
+  return out;
 }

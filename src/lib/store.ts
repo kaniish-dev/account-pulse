@@ -51,7 +51,11 @@ export async function getClients(): Promise<Client[]> {
           }
         }
       }
-      const fallback = [...CLIENTS, ...(await readLocalClients())];
+      const byId = new Map<string, Client>(CLIENTS.map((c) => [c.id, c]));
+      for (const local of await readLocalClients()) {
+        byId.set(local.id, local);
+      }
+      const fallback = Array.from(byId.values());
       clientsCache = { value: fallback, expiresAt: Date.now() + CACHE_TTL_MS };
       return fallback;
     } finally {
@@ -87,6 +91,19 @@ export async function clientIdTaken(id: string): Promise<boolean> {
 export async function getClient(id: string): Promise<Client | undefined> {
   const all = await getClients();
   return all.find((c) => c.id === id);
+}
+
+export async function updateClient(id: string, patch: Partial<Client>): Promise<Client | null> {
+  const existing = await getClient(id);
+  if (!existing) return null;
+
+  const updated: Client = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    createdAt: existing.createdAt,
+  };
+  return addClient(updated);
 }
 
 export async function getManagers(): Promise<AccountManager[]> {

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { getClients, addClient, clientIdTaken } from "@/lib/store";
+import { buildNewClient } from "@/lib/clientInput";
+import { readGoogleSheetsConfig, writeGoogleSheetsConfig } from "@/lib/googleSheetsLive";
+import { syncClientCompetitorsInOps } from "@/lib/opsStore";
 import type { Client } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +13,14 @@ function slugify(name: string): string {
 
 export async function GET() {
   const clients = await getClients();
-  return NextResponse.json({ clients: clients.map((c) => ({ id: c.id, name: c.name })) });
+  return NextResponse.json({
+    clients: clients.map((c) => ({
+      id: c.id,
+      name: c.name,
+      domain: c.domain ?? null,
+      competitors: c.competitors ?? [],
+    })),
+  });
 }
 
 export async function POST(req: Request) {
@@ -30,34 +40,25 @@ export async function POST(req: Request) {
   let n = 2;
   while (await clientIdTaken(id)) id = `${slugify(body.name)}-${n++}`;
 
-  const client: Client = {
-    id,
-    name: body.name.trim(),
-    industry: body.industry?.trim() || "—",
-    accountManager: body.accountManager?.trim() || "Unassigned",
-    retainer: Number(body.retainer) || 0,
-    plannedHours: Number(body.plannedHours) || 0,
-    hoursUsed: Number(body.hoursUsed) || 0,
-    monthlyTarget: Number(body.monthlyTarget) || 0,
-    scope: body.scope?.trim() || "",
-    services: Array.isArray(body.services) ? body.services : [],
-    history: Array.isArray(body.history) ? body.history : [],
-    manager: body.manager ?? { relationship: null, communication: null, commercial: null },
-    relationship:
-      body.relationship ?? {
-        reviewCallsHeld: 0,
-        reviewCallsPlanned: 0,
-        consecutiveMissedCalls: 0,
-        approvalsPending: 0,
-        recommendationsLive: 0,
-        recommendationsTotal: 0,
-        lastContactDays: 0,
-      },
-    requests: Array.isArray(body.requests) ? body.requests : [],
-    dataSources: body.dataSources ?? { ga4: null, gsc: null, sheet: null },
-    createdAt: new Date().toISOString(),
-  };
-
+  const client = buildNewClient(id, body);
   await addClient(client);
+  if (client.competitors && client.competitors.length > 0) {
+    await syncClientCompetitorsInOps(client.id, client.competitors);
+  }
+  if (client.dataSources?.sheetId || client.dataSources?.driveFolderId) {
+    const cfg = await readGoogleSheetsConfig();
+    cfg.mappings[client.id] = {
+      ...cfg.mappings[client.id],
+      clientId: client.id,
+      spreadsheetId: client.dataSources.sheetId ?? "",
+      spreadsheetUrl: client.dataSources.sheetUrl ?? undefined,
+      driveFolderId: client.dataSources.driveFolderId ?? undefined,
+      driveFolderUrl: client.dataSources.driveFolderUrl ?? undefined,
+      range: cfg.mappings[client.id]?.range || "Weekly KPI!A1:Z1000",
+      lastSheetTitle: client.dataSources.sheet ?? undefined,
+    };
+    await writeGoogleSheetsConfig(cfg);
+  }
+
   return NextResponse.json({ client });
 }

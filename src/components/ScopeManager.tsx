@@ -1,13 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import clsx from "clsx";
-
-const ScopeImpactChart = dynamic(() => import("./ScopeImpactChart"), {
-  ssr: false,
-  loading: () => <div className="mt-4 h-64 w-full animate-pulse rounded-xl bg-paper-soft" />,
-});
+import { getClientDomain } from "@/lib/domains";
+import { Radar37GeoPanel } from "./Radar37GeoPanel";
+import { ScopeImplementationTab } from "./ScopeImplementationTab";
 import {
   Archive,
   Check,
@@ -28,12 +25,15 @@ import {
 } from "lucide-react";
 import type { AccountManager, Client } from "@/lib/types";
 import {
+  EXECUTION_BUCKETS,
   SCOPE_STATUSES,
   SERVICE_MODULES,
   computeScopeSummary,
+  resolveExecutionBucket,
   type ActivityCadence,
   type ActivityMasterItem,
   type ClientProperty,
+  type ExecutionBucket,
   type GeoVisibilityEntry,
   type ScopeImplementationImpact,
   type ScopePlanItem,
@@ -42,9 +42,10 @@ import {
   type ScopeServiceModule,
   type ScopeStatus,
 } from "@/lib/scopeMaster";
+import { DeliveryVarianceBadge, ScopeBucketsPanel } from "./ScopeBucketsPanel";
 import type { ScopeServerPayload } from "@/lib/scopePayload";
 import { MonochromeSelect, useSlidingIndicator } from "./Tactile";
-import { Bar, HealthMetricTrend, StatTile, Tag } from "./ui";
+import { Bar, StatTile, Tag } from "./ui";
 
 type SubTab = "dashboard" | "builder" | "implementation" | "catalogue" | "geo";
 
@@ -103,25 +104,6 @@ export function ScopeManager({
   const [builderStatusFilter, setBuilderStatusFilter] = useState<
     "ALL" | "Completed" | "Pending" | "Overdue"
   >("ALL");
-  const [newImp, setNewImp] = useState({
-    taskName: "",
-    category: "Technical" as ScopeImplementationImpact["category"],
-    discoveredBy: "SEO Team" as "SEO Team" | "Client",
-    discoveredDate: "2026-12-01",
-    seoDeliveredDate: "2026-12-03",
-    clientImplementedDate: "",
-    gscClicksPre: "",
-    gscClicksPost: "",
-    gscImprPre: "",
-    gscImprPost: "",
-    gaSessionsPre: "",
-    gaSessionsPost: "",
-    daPre: "",
-    daPost: "",
-    drPre: "",
-    drPost: "",
-    notes: "",
-  });
   const [portfolioMatrix, setPortfolioMatrix] = useState<
     {
       clientId: string;
@@ -165,9 +147,13 @@ export function ScopeManager({
   const [customMode, setCustomMode] = useState(false);
   const [newActName, setNewActName] = useState("");
   const [newActService, setNewActService] = useState<ScopeServiceModule>("SEO");
-  const [newActCategory, setNewActCategory] = useState("Custom");
+  const [newActBucket, setNewActBucket] = useState<ExecutionBucket>("Content");
+  const [newActCategory, setNewActCategory] = useState("Content");
   const [newActUnit, setNewActUnit] = useState("units");
   const [newPlannedQty, setNewPlannedQty] = useState<string>(""); // blank by default!
+  const [newCompletedQty, setNewCompletedQty] = useState<string>("");
+  const [newSourceKeywords, setNewSourceKeywords] = useState<string>("");
+  const [newFeedback, setNewFeedback] = useState<string>("");
   const [newCadence, setNewCadence] = useState<ActivityCadence>("Monthly");
   const [newOwner, setNewOwner] = useState(managers[0]?.name ?? "Anadi");
   const [newDueDate, setNewDueDate] = useState("");
@@ -331,6 +317,13 @@ export function ScopeManager({
     setNewActName(act.name);
     setNewActService(act.service);
     setNewActCategory(act.category);
+    setNewActBucket(
+      resolveExecutionBucket({
+        category: act.category,
+        service: act.service,
+        activityName: act.name,
+      })
+    );
     setNewActUnit(act.unit);
     setNewCadence(act.cadence);
     setNewLinkedServices(
@@ -338,11 +331,30 @@ export function ScopeManager({
     );
     // Keep planned quantity strictly blank!
     setNewPlannedQty("");
+    setNewCompletedQty("");
+    setNewSourceKeywords("");
+  }
+
+  function openAddTaskInBucket(bucket: ExecutionBucket) {
+    const meta = EXECUTION_BUCKETS.find((b) => b.key === bucket) ?? EXECUTION_BUCKETS[0];
+    setNewActBucket(meta.key);
+    setNewActCategory(meta.key);
+    setNewActService(meta.defaultService);
+    setNewLinkedServices([meta.defaultService]);
+    setCustomMode(true);
+    setNewActName("");
+    setNewActUnit(meta.presets[0]?.unit ?? "items");
+    setNewPlannedQty("");
+    setNewCompletedQty("");
+    setNewSourceKeywords("");
+    setTab("builder");
+    setShowPicker(true);
   }
 
   async function handleAddPlanItem(e: React.FormEvent) {
     e.preventDefault();
     const planned = newPlannedQty.trim() === "" ? null : Number(newPlannedQty);
+    const completed = newCompletedQty.trim() === "" ? null : Number(newCompletedQty);
     const linked = newLinkedServices.length > 0 ? newLinkedServices : [newActService];
     const ok = await mutate(
       "add_plan_item",
@@ -353,10 +365,12 @@ export function ScopeManager({
         service: newActService,
         linkedServices: linked,
         separatelyContracted: newSeparatelyContracted,
-        category: newActCategory,
+        category: newActCategory || newActBucket,
+        executionBucket: newActBucket,
+        sourceMatchKeywords: newSourceKeywords.trim() || undefined,
         activityName: newActName,
         plannedQuantity: planned,
-        completedQuantity: null,
+        completedQuantity: completed,
         unit: newActUnit,
         period: period === "all" ? "2026-12" : period,
         cadence: newCadence,
@@ -367,6 +381,7 @@ export function ScopeManager({
         wordCount: newWordCount || undefined,
         niche: newNiche || undefined,
         linkQuality: newLinkQuality || undefined,
+        feedback: newFeedback.trim() || undefined,
         custom: customMode,
       },
       "Added to monthly scope"
@@ -374,6 +389,9 @@ export function ScopeManager({
     if (ok) {
       setShowPicker(false);
       setNewPlannedQty("");
+      setNewCompletedQty("");
+      setNewSourceKeywords("");
+      setNewFeedback("");
       setNewNotes("");
       setNewWordCount("");
       setNewNiche("");
@@ -578,7 +596,7 @@ export function ScopeManager({
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
-            {(["ALL", "SEO", "GEO", "ASO", "GMB", "REDDIT"] as const).map((svc) => (
+            {(["ALL", "SEO", "GEO", "ASO", "GMB", "REDDIT", "SCRUB"] as const).map((svc) => (
               <button
                 key={svc}
                 type="button"
@@ -739,11 +757,11 @@ export function ScopeManager({
         <div className="animate-fade-in space-y-6">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatTile
-              label="Completion rate"
-              value={summary.completionRatePct !== null ? `${summary.completionRatePct}%` : "N/A"}
+              label="Delivery health"
+              value={summary.deliveryHealthPct !== null ? `${summary.deliveryHealthPct}%` : "N/A"}
               sub={
                 summary.plannedTotal !== null
-                  ? `${summary.completedTotal} / ${summary.plannedTotal} units`
+                  ? `${summary.completedTotal} / ${summary.plannedTotal} units (${summary.completionRatePct ?? 0}%)`
                   : "No planned target set"
               }
               emphasis
@@ -861,7 +879,41 @@ export function ScopeManager({
             </div>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <ScopeBucketsPanel
+            clientId={clientId}
+            period={period}
+            role={role}
+            items={filteredItems}
+            summary={summary}
+            canEditPlan={canEditPlan}
+            canExecute={canExecute}
+            onAddTaskToBucket={openAddTaskInBucket}
+            onUpdateItemQty={async (item, nextCompleted) => {
+              const p = item.plannedQuantity;
+              const nextStatus =
+                p !== null && p > 0 && nextCompleted >= p
+                  ? "Completed"
+                  : nextCompleted > 0
+                    ? "In Progress"
+                    : "Not Started";
+              await mutate(
+                "update_plan_item",
+                {
+                  id: item.id,
+                  completedQuantity: nextCompleted,
+                  status: nextStatus,
+                  historyNote: `Completed set to ${nextCompleted}`,
+                },
+                "Updated deliverable"
+              );
+            }}
+            onReload={async (toastMsg) => {
+              await loadScope();
+              if (toastMsg) notify(toastMsg);
+            }}
+          />
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             {SERVICE_MODULES.map((m) => {
               const s = summary.byService[m.key];
               const isEnabled = enabledModules.includes(m.key);
@@ -876,17 +928,17 @@ export function ScopeManager({
                   }}
                   className="card-interactive card-pad text-left transition-all"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold tracking-tight text-ink">{m.title}</span>
                     <Tag>{isEnabled ? "Active" : m.key === "ASO" ? "App-only" : "Optional"}</Tag>
                   </div>
                   <div className="mt-1 text-xs text-ink-faint">{m.subtitle}</div>
-                  <div className="mt-4 flex items-baseline justify-between">
+                  <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2">
                     <span className="tnum text-2xl font-bold text-ink">
                       {s.completionRatePct !== null ? `${s.completionRatePct}%` : "N/A"}
                     </span>
                     <span className="font-mono text-[11px] text-ink-faint tnum">
-                      {s.completed} / {s.planned !== null ? s.planned : "N/A"} ({s.items} tasks)
+                      {s.completed} / {s.planned !== null ? s.planned : "N/A"} ({s.items})
                     </span>
                   </div>
                   <div className="mt-2.5">
@@ -992,6 +1044,7 @@ export function ScopeManager({
                       <option value="ASO">ASO</option>
                       <option value="GMB">GMB / GBP</option>
                       <option value="REDDIT">Reddit</option>
+                      <option value="SCRUB">SCRUB</option>
                     </select>
                   </div>
 
@@ -1031,14 +1084,82 @@ export function ScopeManager({
                 </div>
               )}
 
+              {/* Execution Bucket + Predefined Quick Tasks */}
+              <div className="mt-4 rounded-xl border border-paper-border bg-paper-soft/50 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Execution bucket &amp; quick tasks
+                  </span>
+                  <span className="font-mono text-[10px] text-ink-faint">
+                    Pick a predefined bucket task or type any custom task below
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {EXECUTION_BUCKETS.map((b) => (
+                    <button
+                      key={b.key}
+                      type="button"
+                      onClick={() => {
+                        setNewActBucket(b.key);
+                        setNewActCategory(b.key);
+                        setNewActService(b.defaultService);
+                        if (newLinkedServices.length === 0) setNewLinkedServices([b.defaultService]);
+                      }}
+                      className={clsx(
+                        "rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold transition-all",
+                        newActBucket === b.key
+                          ? "border-ink bg-ink text-white"
+                          : "border-paper-border bg-white text-ink-muted hover:border-ink hover:text-ink"
+                      )}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase text-ink-faint">
+                    Predefined in {newActBucket}:
+                  </span>
+                  {(EXECUTION_BUCKETS.find((b) => b.key === newActBucket)?.presets ?? []).map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => {
+                        setNewActName(preset.name);
+                        setNewActUnit(preset.unit);
+                        setNewSourceKeywords(preset.defaultKeywords ?? "");
+                      }}
+                      className={clsx(
+                        "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                        newActName === preset.name
+                          ? "border-ink bg-ink text-white"
+                          : "border-paper-border bg-white text-ink hover:border-ink"
+                      )}
+                    >
+                      + {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Configurable fields — blank target by default */}
               <div className="mt-4 grid gap-3 sm:grid-cols-4">
                 <div>
-                  <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">Activity name</label>
-                  <input required value={newActName} onChange={(e) => setNewActName(e.target.value)} className="inp text-xs" />
+                  <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">
+                    Task / activity name *
+                  </label>
+                  <input
+                    required
+                    value={newActName}
+                    onChange={(e) => setNewActName(e.target.value)}
+                    placeholder="e.g. Content strategy items or SCB updates"
+                    className="inp text-xs"
+                  />
                 </div>
                 <div>
-                  <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">Service</label>
+                  <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">
+                    Service module
+                  </label>
                   <select
                     value={newActService}
                     onChange={(e) => setNewActService(e.target.value as ScopeServiceModule)}
@@ -1051,22 +1172,35 @@ export function ScopeManager({
                 </div>
                 <div>
                   <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">
-                    Planned qty (blank = N/A)
+                    Planned scope (blank = N/A)
                   </label>
                   <input
                     type="number"
                     min={0}
                     value={newPlannedQty}
                     onChange={(e) => setNewPlannedQty(e.target.value)}
-                    placeholder="Leave blank or set target"
+                    placeholder="e.g. 10"
                     className="inp font-mono text-xs"
                   />
                 </div>
                 <div>
+                  <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">
+                    Completed so far
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newCompletedQty}
+                    onChange={(e) => setNewCompletedQty(e.target.value)}
+                    placeholder="e.g. 5"
+                    className="inp font-mono text-xs"
+                  />
+                </div>
+
+                <div>
                   <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">Unit</label>
                   <input value={newActUnit} onChange={(e) => setNewActUnit(e.target.value)} className="inp text-xs" />
                 </div>
-
                 <div>
                   <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">Cadence</label>
                   <select value={newCadence} onChange={(e) => setNewCadence(e.target.value as ActivityCadence)} className="inp text-xs">
@@ -1088,14 +1222,34 @@ export function ScopeManager({
                   <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">Due date</label>
                   <input type="date" value={newDueDate} onChange={(e) => setNewDueDate(e.target.value)} className="inp font-mono text-xs" />
                 </div>
+              </div>
+
+              <div className="mt-3 grid gap-3 sm:grid-cols-4">
+                <div className="sm:col-span-2">
+                  <input
+                    value={newSourceKeywords}
+                    onChange={(e) => setNewSourceKeywords(e.target.value)}
+                    placeholder="Sheet / Drive doc detection keywords (optional, e.g. SCB, Brand Signals)"
+                    className="inp text-xs"
+                  />
+                </div>
                 <div>
-                  <label className="mb-1 block font-mono text-[10px] font-semibold uppercase text-ink-muted">Priority</label>
                   <select value={newPriority} onChange={(e) => setNewPriority(e.target.value as ScopePriority)} className="inp text-xs">
-                    <option value="High">High</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Low">Low</option>
+                    <option value="High">Priority: High</option>
+                    <option value="Medium">Priority: Medium</option>
+                    <option value="Low">Priority: Low</option>
                   </select>
                 </div>
+                <select
+                  value={newPropertyId}
+                  onChange={(e) => setNewPropertyId(e.target.value)}
+                  className="inp text-xs"
+                >
+                  <option value="">Property / location (optional)</option>
+                  {properties.map((p) => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                  ))}
+                </select>
               </div>
 
               <div className="mt-3 grid gap-3 sm:grid-cols-4">
@@ -1117,16 +1271,12 @@ export function ScopeManager({
                   placeholder="Link quality criteria (optional)"
                   className="inp text-xs"
                 />
-                <select
-                  value={newPropertyId}
-                  onChange={(e) => setNewPropertyId(e.target.value)}
+                <input
+                  value={newFeedback}
+                  onChange={(e) => setNewFeedback(e.target.value)}
+                  placeholder="Client / team feedback (optional)"
                   className="inp text-xs"
-                >
-                  <option value="">Property / location (optional)</option>
-                  {properties.map((p) => (
-                    <option key={p.id} value={p.id}>{p.label}</option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -1212,6 +1362,13 @@ export function ScopeManager({
                                 Overdue
                               </span>
                             )}
+                            <span className="rounded-md border border-paper-border bg-paper-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-ink">
+                              {resolveExecutionBucket(item)}
+                            </span>
+                            <DeliveryVarianceBadge
+                              planned={item.plannedQuantity}
+                              completed={item.completedQuantity}
+                            />
                             <span className="font-mono text-[11px] text-ink-faint">
                               {item.category} · {item.cadence}
                             </span>
@@ -1220,6 +1377,7 @@ export function ScopeManager({
                           <div className="mt-0.5 font-mono text-[11px] text-ink-faint">
                             Owner: {item.owner} {item.dueDate ? `· Due ${item.dueDate}` : ""} · {item.priority}
                             {item.liveUrls.length > 0 ? ` · ${item.liveUrls.length} live URL(s)` : ""}
+                            {item.detectedSourceNote ? ` · Source: ${item.detectedSourceNote}` : ""}
                           </div>
                         </div>
 
@@ -1351,8 +1509,15 @@ export function ScopeManager({
                               </div>
                             </div>
                             <div>
-                              <div className="mb-1 font-mono text-[10px] uppercase text-ink-faint">Notes</div>
-                              <div className="text-xs text-ink-muted">{item.notes || "—"}</div>
+                              <div className="mb-1 font-mono text-[10px] uppercase text-ink-faint">Notes &amp; feedback</div>
+                              <div className="text-xs text-ink-muted">
+                                {item.notes || "—"}
+                                {item.feedback && (
+                                  <div className="mt-1 font-medium text-ink">
+                                    Feedback: {item.feedback}
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </div>
 
@@ -1524,6 +1689,7 @@ export function ScopeManager({
                 <option value="ASO">ASO</option>
                 <option value="GMB">GMB / GBP</option>
                 <option value="REDDIT">Reddit</option>
+                <option value="SCRUB">SCRUB</option>
               </select>
               <label className="inline-flex items-center gap-1.5 font-mono text-xs text-ink-faint">
                 <input
@@ -1677,376 +1843,44 @@ export function ScopeManager({
 
       {/* TAB: Implementation & 2-Week Impact */}
       {tab === "implementation" && (
-        <div className="animate-fade-in space-y-6">
-          <div className="grid gap-4 sm:grid-cols-4">
-            <StatTile
-              label="Total Tasks Tracked"
-              value={implementations.length}
-              sub={`${clients.find((c) => c.id === clientId)?.name ?? clientId}`}
-              emphasis
-            />
-            <StatTile
-              label="Implemented by Client"
-              value={implementations.filter((i) => Boolean(i.clientImplementedDate)).length}
-              sub="Live on production"
-            />
-            <StatTile
-              label="Pending Implementation"
-              value={implementations.filter((i) => !i.clientImplementedDate).length}
-              sub="Delivered by SEO, awaiting push"
-            />
-            <StatTile
-              label="2-Week Window Measured"
-              value={
-                implementations.filter(
-                  (i) => i.clientImplementedDate && (i.gscClicksPost !== null || i.gaSessionsPost !== null)
-                ).length
-              }
-              sub="14d Pre vs Post GSC / GA / DA-DR"
-            />
-          </div>
-
-          {/* Impact Chart (2-Week Pre vs Post Implementation) */}
-          {(() => {
-            const chartRows = implementations
-              .filter((i) => i.gscClicksPre !== null || i.gaSessionsPre !== null)
-              .map((i) => ({
-                name: i.taskName.length > 26 ? `${i.taskName.slice(0, 26)}…` : i.taskName,
-                "GSC Clicks (Pre 14d)": i.gscClicksPre ?? 0,
-                "GSC Clicks (Post 14d)": i.gscClicksPost ?? 0,
-                "GA Sessions (Pre 14d)": i.gaSessionsPre ?? 0,
-                "GA Sessions (Post 14d)": i.gaSessionsPost ?? 0,
-              }));
-            return (
-              <div className="card p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="kicker">2-Week Post-Implementation Measurement Window</div>
-                    <h3 className="mt-0.5 text-base font-bold tracking-[-0.02em]">
-                      Pre vs Post Implementation Impact Graph (GSC Clicks &amp; GA Sessions)
-                    </h3>
-                  </div>
-                  <span className="font-mono text-[11px] text-ink-faint">
-                    14 days pre-live vs 14 days post-live
-                  </span>
-                </div>
-                {chartRows.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-ink-faint">
-                    Add implementation metrics below to plot Pre vs Post 2-week GSC &amp; GA impact.
-                  </div>
-                ) : (
-                  <ScopeImpactChart data={chartRows} />
-                )}
-              </div>
-            );
-          })()}
-
-          {/* Log New Implementation & 2-Week Window Metrics */}
-          {canExecute && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!newImp.taskName.trim()) return;
-                await mutate(
-                  "upsert_implementation",
-                  { clientId, ...newImp },
-                  "Implementation task & 2-week window saved."
-                );
-                setNewImp({
-                  ...newImp,
-                  taskName: "",
-                  gscClicksPre: "",
-                  gscClicksPost: "",
-                  gscImprPre: "",
-                  gscImprPost: "",
-                  gaSessionsPre: "",
-                  gaSessionsPost: "",
-                  daPre: "",
-                  daPost: "",
-                  drPre: "",
-                  drPost: "",
-                  notes: "",
-                });
-              }}
-              className="card p-5"
-            >
-              <div className="kicker">Log Implementation Lifecycle &amp; 2-Week Window</div>
-              <h4 className="mt-0.5 text-sm font-bold">
-                Add Task Discovery, SEO Delivery, Client Implementation &amp; GSC/GA/DA-DR Impact
-              </h4>
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-                <input
-                  required
-                  value={newImp.taskName}
-                  onChange={(e) => setNewImp({ ...newImp, taskName: e.target.value })}
-                  placeholder="Task / Recommendation..."
-                  className="inp py-1.5 text-xs lg:col-span-2"
-                />
-                <select
-                  value={newImp.discoveredBy}
-                  onChange={(e) =>
-                    setNewImp({ ...newImp, discoveredBy: e.target.value as "SEO Team" | "Client" })
-                  }
-                  className="inp py-1.5 text-xs"
-                >
-                  <option value="SEO Team">Discovered: SEO Team</option>
-                  <option value="Client">Discovered: Client</option>
-                </select>
-                <select
-                  value={newImp.category}
-                  onChange={(e) =>
-                    setNewImp({
-                      ...newImp,
-                      category: e.target.value as ScopeImplementationImpact["category"],
-                    })
-                  }
-                  className="inp py-1.5 text-xs"
-                >
-                  <option value="Technical">Technical</option>
-                  <option value="On-Page">On-Page</option>
-                  <option value="Content">Content</option>
-                  <option value="GEO / AI">GEO / AI</option>
-                  <option value="Off-Page">Off-Page</option>
-                </select>
-                <input
-                  value={newImp.notes}
-                  onChange={(e) => setNewImp({ ...newImp, notes: e.target.value })}
-                  placeholder="Impact note..."
-                  className="inp py-1.5 text-xs"
-                />
-              </div>
-
-              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                <div>
-                  <label className="mb-1 block font-mono text-[10px] text-ink-faint">Discovered Date</label>
-                  <input
-                    type="date"
-                    value={newImp.discoveredDate}
-                    onChange={(e) => setNewImp({ ...newImp, discoveredDate: e.target.value })}
-                    className="inp py-1.5 font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-mono text-[10px] text-ink-faint">SEO Delivered Date</label>
-                  <input
-                    type="date"
-                    value={newImp.seoDeliveredDate}
-                    onChange={(e) => setNewImp({ ...newImp, seoDeliveredDate: e.target.value })}
-                    className="inp py-1.5 font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-mono text-[10px] text-ink-faint">Client Implemented Date</label>
-                  <input
-                    type="date"
-                    value={newImp.clientImplementedDate}
-                    onChange={(e) => setNewImp({ ...newImp, clientImplementedDate: e.target.value })}
-                    className="inp py-1.5 font-mono text-xs"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1">
-                  <div>
-                    <label className="mb-1 block font-mono text-[10px] text-ink-faint">GSC Pre</label>
-                    <input
-                      type="number"
-                      placeholder="Pre"
-                      value={newImp.gscClicksPre}
-                      onChange={(e) => setNewImp({ ...newImp, gscClicksPre: e.target.value })}
-                      className="inp py-1.5 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-mono text-[10px] text-ink-faint">GSC 2w</label>
-                    <input
-                      type="number"
-                      placeholder="Post"
-                      value={newImp.gscClicksPost}
-                      onChange={(e) => setNewImp({ ...newImp, gscClicksPost: e.target.value })}
-                      className="inp py-1.5 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-1">
-                  <div>
-                    <label className="mb-1 block font-mono text-[10px] text-ink-faint">GA Pre</label>
-                    <input
-                      type="number"
-                      placeholder="Pre"
-                      value={newImp.gaSessionsPre}
-                      onChange={(e) => setNewImp({ ...newImp, gaSessionsPre: e.target.value })}
-                      className="inp py-1.5 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-mono text-[10px] text-ink-faint">GA 2w</label>
-                    <input
-                      type="number"
-                      placeholder="Post"
-                      value={newImp.gaSessionsPost}
-                      onChange={(e) => setNewImp({ ...newImp, gaSessionsPost: e.target.value })}
-                      className="inp py-1.5 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-1">
-                  <div>
-                    <label className="mb-1 block font-mono text-[10px] text-ink-faint">DA/DR Pre</label>
-                    <input
-                      type="number"
-                      placeholder="DR"
-                      value={newImp.drPre}
-                      onChange={(e) => setNewImp({ ...newImp, drPre: e.target.value })}
-                      className="inp py-1.5 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-mono text-[10px] text-ink-faint">DR 2w</label>
-                    <input
-                      type="number"
-                      placeholder="Post"
-                      value={newImp.drPost}
-                      onChange={(e) => setNewImp({ ...newImp, drPost: e.target.value })}
-                      className="inp py-1.5 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="mt-3 flex justify-end">
-                <button type="submit" className="btn-primary px-4 py-2 text-xs">
-                  <Plus size={13} /> Save Implementation &amp; Impact
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Implementation Impact Table */}
-          <div className="card overflow-hidden">
-            <div className="px-5 py-4">
-              <h3 className="text-base font-bold tracking-[-0.02em]">
-                Implementation Timeline &amp; 2-Week Performance Impact Table ({implementations.length})
-              </h3>
-            </div>
-            <div className="hairline" />
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-paper-line text-left font-mono text-[10px] uppercase tracking-wider text-ink-faint">
-                    <th className="px-5 py-2.5">Task &amp; Discovery</th>
-                    <th className="py-2.5 pr-4">SEO Delivered</th>
-                    <th className="py-2.5 pr-4">Client Implemented</th>
-                    <th className="py-2.5 pr-4">2-Week Window</th>
-                    <th className="py-2.5 pr-4 text-right tnum">GSC Clicks (2w)</th>
-                    <th className="py-2.5 pr-4 text-right tnum">GA Sessions (2w)</th>
-                    <th className="py-2.5 pr-4 text-right tnum">DA / DR</th>
-                    {canEditPlan && <th className="px-4 py-2.5 text-right">Remove</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-paper-line">
-                  {implementations.map((imp) => {
-                    const gscDiffPct =
-                      imp.gscClicksPre && imp.gscClicksPost !== null
-                        ? Math.round(((imp.gscClicksPost - imp.gscClicksPre) / imp.gscClicksPre) * 1000) / 10
-                        : null;
-                    const gaDiffPct =
-                      imp.gaSessionsPre && imp.gaSessionsPost !== null
-                        ? Math.round(((imp.gaSessionsPost - imp.gaSessionsPre) / imp.gaSessionsPre) * 1000) / 10
-                        : null;
-                    const drDiff =
-                      imp.drPre !== null && imp.drPost !== null ? imp.drPost - imp.drPre : null;
-                    const daysElapsed = imp.clientImplementedDate
-                      ? Math.max(
-                          0,
-                          Math.round(
-                            (new Date(todayISO).getTime() - new Date(imp.clientImplementedDate).getTime()) /
-                              86400000
-                          )
-                        )
-                      : null;
-                    const windowStatus = !imp.clientImplementedDate
-                      ? "Awaiting Implementation"
-                      : daysElapsed !== null && daysElapsed >= 14
-                        ? "2-Week Measured (14d)"
-                        : `Measuring (Day ${daysElapsed ?? 0}/14)`;
-
-                    return (
-                      <tr key={imp.id} className="hover:bg-paper-soft">
-                        <td className="px-5 py-3">
-                          <div className="font-semibold text-ink">{imp.taskName}</div>
-                          <div className="mt-0.5 font-mono text-[10px] text-ink-faint">
-                            Discovered by <strong className="text-ink">{imp.discoveredBy}</strong> · {imp.discoveredDate} · {imp.category}
-                          </div>
-                          {imp.notes && <div className="mt-0.5 text-[11px] text-ink-soft">{imp.notes}</div>}
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-[11px] tnum">
-                          {imp.seoDeliveredDate ?? "Pending"}
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-[11px] tnum">
-                          {imp.clientImplementedDate ? (
-                            <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 font-semibold text-[#16A34A]">
-                              {imp.clientImplementedDate}
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
-                              Pending client push
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-[10px]">
-                          <span className="rounded border border-paper-border bg-white px-2 py-0.5 font-semibold">
-                            {windowStatus}
-                          </span>
-                        </td>
-                        <td className="py-3 pr-4 text-right font-mono tnum">
-                          <div>
-                            {imp.gscClicksPre ?? "—"} → <strong>{imp.gscClicksPost ?? "—"}</strong>
-                          </div>
-                          {gscDiffPct !== null && <HealthMetricTrend value={gscDiffPct} badge />}
-                        </td>
-                        <td className="py-3 pr-4 text-right font-mono tnum">
-                          <div>
-                            {imp.gaSessionsPre ?? "—"} → <strong>{imp.gaSessionsPost ?? "—"}</strong>
-                          </div>
-                          {gaDiffPct !== null && <HealthMetricTrend value={gaDiffPct} badge />}
-                        </td>
-                        <td className="py-3 pr-4 text-right font-mono tnum">
-                          <div>
-                            DA {imp.daPre ?? "—"}→{imp.daPost ?? "—"} · DR {imp.drPre ?? "—"}→{imp.drPost ?? "—"}
-                          </div>
-                          {drDiff !== null && <HealthMetricTrend value={drDiff} unit=" DR" badge />}
-                        </td>
-                        {canEditPlan && (
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                mutate("delete_implementation", { id: imp.id }, "Implementation record removed.")
-                              }
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-faint hover:bg-[#FEE2E2] hover:text-[#DC2626]"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                  {implementations.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="px-5 py-8 text-center text-xs text-ink-faint">
-                        No implementation timeline items logged for this client yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <ScopeImplementationTab
+          client={clients.find((c) => c.id === clientId)}
+          implementations={implementations}
+          role={role}
+          canExecute={canExecute}
+          canEditPlan={canEditPlan}
+          todayISO={todayISO}
+          onMutate={mutate}
+          onNotify={notify}
+        />
       )}
 
       {/* TAB 4: GEO AI Visibility Measurement (separate from task completion) */}
       {tab === "geo" && (
         <div className="animate-fade-in space-y-5">
+          <Radar37GeoPanel
+            clientId={clientId}
+            clientName={clients.find((c) => c.id === clientId)?.name ?? clientId}
+            clientDomain={
+              (() => {
+                const c = clients.find((x) => x.id === clientId);
+                return c ? getClientDomain(c) : "";
+              })()
+            }
+            canExecute={canExecute}
+            onLogObservation={async (obs) => {
+              await mutate(
+                "add_geo_visibility",
+                {
+                  clientId,
+                  ...obs,
+                  observedAt: todayISO,
+                },
+                "Imported Radar 37 observation"
+              );
+            }}
+          />
+
           <div className="rounded-2xl border border-paper-border bg-white p-5">
             <div className="kicker">Measurement &amp; Dependencies</div>
             <h3 className="mt-1 text-base font-bold">GEO &amp; AI Search Visibility Log</h3>

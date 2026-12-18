@@ -1,5 +1,4 @@
 import type { Band, WorkloadResult, Opportunity, Recommendation } from "../types";
-import { formatMoney } from "../money";
 
 /**
  * The decision table. Health band (rescue / retain / expand) crossed with
@@ -19,7 +18,7 @@ export function recommendAction(
         kind: "escalate",
         label: "Escalate to leadership",
         rationale:
-          "At risk of leaving AND over plan — the agency is losing money on an account that may still churn. This needs a leadership call, not just an account-manager fix.",
+          "At risk of leaving while over-delivering / absorbing repeated out-of-scope requests. Needs a leadership reset on results and scope boundaries.",
         draftKind: "rescue",
       };
     }
@@ -27,7 +26,7 @@ export function recommendAction(
       kind: "rescue",
       label: "Build a rescue plan",
       rationale:
-        "At risk of leaving. Lead with results and communication; park any upsell until the relationship is stable.",
+        "At risk of leaving. Lead with results, deliverable recovery, and communication; park any upsell until the relationship is stable.",
       draftKind: "rescue",
     };
   }
@@ -38,14 +37,14 @@ export function recommendAction(
         kind: "wins-scope",
         label: "Wins summary + scope reminder",
         rationale:
-          "Stable but unconvinced, and giving work away for free. Show the value delivered, then draw a polite line around scope.",
+          "Watchlist account that is over-delivering or requesting out-of-scope work. Show the deliverables shipped, then align on scope boundaries.",
         draftKind: "wins",
       };
     }
     return {
       kind: "wins",
       label: "Send a wins summary",
-      rationale: "Stable but unconvinced. Prove progress before any pitch — upsell is held until value is shown.",
+      rationale: "Watchlist account. Prove deliverable progress and traffic value before pitching any expansion.",
       draftKind: "wins",
     };
   }
@@ -64,10 +63,7 @@ export function recommendAction(
     return {
       kind: "expand",
       label: `Pitch ${op.serviceLabel}`,
-      rationale: `Healthy with a clear adoption gap. Expected value ${formatMoney(
-        op.expectedValue,
-        op.currency
-      )}/mo.`,
+      rationale: `Healthy with a clear adoption gap (+${op.retainerLiftPct}% vs retainer · expected lift +${op.expectedLiftPct}%).`,
       draftKind: "pitch",
     };
   }

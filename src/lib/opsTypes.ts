@@ -1,36 +1,45 @@
 import type { BgoDimensionScore, HealthWeightsConfig, ImplementationItem } from "./blueprintHealth";
+import type { ClientCommunicationTracking, ClientRelationshipTracking } from "./healthFramework";
+import type { BrandRegexConfig } from "./forecastSystem";
 import type { KeywordProjectionInput } from "./keywordForecast";
 import type { MomDeliverableRow, SepSnapshotSummary } from "./sepParser";
 import type { WowMomReport } from "./wowMom";
 
 export type BlueprintRole =
+  | "Founder"
+  | "Super Administrator"
   | "Management / Manager"
+  | "Finance / Authorized Management"
   | "BGO"
   | "Account Manager"
+  | "Client Manager"
+  | "Execution Team Manager"
   | "SEO/GEO Team Lead"
   | "SEO Execution"
   | "Content Team"
   | "Outreach"
   | "Backlink"
-  | "Finance / Authorized Management"
-  | "Read-only Viewer"
-  | "Super Administrator";
+  | "Read-only Viewer";
 
 export const BLUEPRINT_ROLES: BlueprintRole[] = [
+  "Founder",
+  "Super Administrator",
   "Management / Manager",
+  "Finance / Authorized Management",
   "BGO",
   "Account Manager",
+  "Client Manager",
+  "Execution Team Manager",
   "SEO/GEO Team Lead",
   "SEO Execution",
   "Content Team",
   "Outreach",
   "Backlink",
-  "Finance / Authorized Management",
   "Read-only Viewer",
-  "Super Administrator",
 ];
 
 export interface RolePermissions {
+  canViewRetainer: boolean;
   canViewProfitability: boolean;
   canEditHealthWeights: boolean;
   canApproveClientComms: boolean;
@@ -41,9 +50,11 @@ export interface RolePermissions {
 
 export function getRolePermissions(role: BlueprintRole): RolePermissions {
   switch (role) {
+    case "Founder":
     case "Super Administrator":
     case "Management / Manager":
       return {
+        canViewRetainer: true,
         canViewProfitability: true,
         canEditHealthWeights: true,
         canApproveClientComms: true,
@@ -53,6 +64,7 @@ export function getRolePermissions(role: BlueprintRole): RolePermissions {
       };
     case "Finance / Authorized Management":
       return {
+        canViewRetainer: true,
         canViewProfitability: true,
         canEditHealthWeights: false,
         canApproveClientComms: false,
@@ -62,6 +74,7 @@ export function getRolePermissions(role: BlueprintRole): RolePermissions {
       };
     case "BGO":
       return {
+        canViewRetainer: true,
         canViewProfitability: true,
         canEditHealthWeights: false,
         canApproveClientComms: true,
@@ -70,8 +83,11 @@ export function getRolePermissions(role: BlueprintRole): RolePermissions {
         canGeneratePptx: true,
       };
     case "Account Manager":
+    case "Client Manager":
+    case "Execution Team Manager":
       return {
-        canViewProfitability: false,
+        canViewRetainer: true,
+        canViewProfitability: true,
         canEditHealthWeights: false,
         canApproveClientComms: true,
         canViewAiCosts: false,
@@ -80,6 +96,7 @@ export function getRolePermissions(role: BlueprintRole): RolePermissions {
       };
     case "SEO/GEO Team Lead":
       return {
+        canViewRetainer: false,
         canViewProfitability: false,
         canEditHealthWeights: false,
         canApproveClientComms: false,
@@ -92,6 +109,7 @@ export function getRolePermissions(role: BlueprintRole): RolePermissions {
     case "Outreach":
     case "Backlink":
       return {
+        canViewRetainer: false,
         canViewProfitability: false,
         canEditHealthWeights: false,
         canApproveClientComms: false,
@@ -101,6 +119,7 @@ export function getRolePermissions(role: BlueprintRole): RolePermissions {
       };
     case "Read-only Viewer":
       return {
+        canViewRetainer: false,
         canViewProfitability: false,
         canEditHealthWeights: false,
         canApproveClientComms: false,
@@ -253,7 +272,7 @@ export interface CompetitorBenchmark {
   estOrganicTraffic: number | null;
   referringDomains: number | null;
   visibilityChangePct: number | null;
-  source: "Ahrefs Manual Export" | "SEMrush / Live Crawl" | "SERP Check";
+  source: "Ahrefs Manual Export" | "SEMrush / Live Crawl" | "SERP Check" | "Client Profile";
   capturedAt: string;
 }
 
@@ -293,11 +312,27 @@ export interface ForecastRevisionRecord {
   createdAt: string;
 }
 
+export interface ForecastKpiTargets {
+  nonBrandedClicks6mTarget: number | null;
+  mozDa6mTarget: number | null;
+  ahrefsDr6mTarget: number | null;
+  aiVisibilityScoreTarget: number | null;
+  aiCitationsTarget: number | null;
+  aioKeywordsTarget: number | null;
+  llmReferrals6mTarget: number | null;
+  top20KeywordsTarget: number | null;
+  updatedAt: string;
+}
+
 export interface BlueprintOpsState {
   sepDataVersion?: number;
   activeRole: BlueprintRole;
   healthConfig: HealthWeightsConfig;
   bgoScoresByClient: Record<string, BgoDimensionScore[]>;
+  relationshipByClient?: Record<string, ClientRelationshipTracking>;
+  communicationByClient?: Record<string, ClientCommunicationTracking>;
+  brandRegexByClient?: Record<string, BrandRegexConfig>;
+  kpiTargetsByClient?: Record<string, ForecastKpiTargets>;
   implementationByClient: Record<string, ImplementationItem[]>;
   serviceHealthByClient: Record<string, ServiceHealthEntry[]>;
   momDeliverablesByClient: Record<string, MomDeliverableRow[]>;

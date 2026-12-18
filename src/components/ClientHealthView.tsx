@@ -11,8 +11,9 @@ export interface ClientHealthSummaryStats {
   expansionReadyFormatted: string;
   expansionSub: string;
   expansionPct: number;
-  unpaidHours: number;
-  unpaidTrend: number;
+  overDeliveredCount: number;
+  outOfScopeRequests: number;
+  outOfScopeTrend: number;
   greenCount: number;
   totalCount: number;
   portfolioClicksTrendPct: number | null;
@@ -54,11 +55,11 @@ export function ClientHealthView({
           onClick={() => toggle("expansion")}
         />
         <StatTile
-          label="Unpaid work"
-          value={`${stats.unpaidHours} hrs`}
-          sub="Out-of-scope this month"
-          trend={stats.unpaidTrend}
-          trendUnit=" hrs"
+          label="Over-delivered / Extra"
+          value={`${stats.overDeliveredCount} clients`}
+          sub={`${stats.outOfScopeRequests} out-of-scope requests`}
+          trend={stats.outOfScopeTrend}
+          trendUnit=" req"
           active={activeTile === "unpaid"}
           onClick={() => toggle("unpaid")}
         />

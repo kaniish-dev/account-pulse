@@ -8,7 +8,7 @@ exports[`engine golden master > matches the committed golden snapshot 1`] = `
     "draft": "pitch",
     "id": "abcoffee",
     "score": 91,
-    "usedPct": 74,
+    "usedPct": 100,
   },
   {
     "action": "rescue",
@@ -16,15 +16,15 @@ exports[`engine golden master > matches the committed golden snapshot 1`] = `
     "draft": "rescue",
     "id": "costseg",
     "score": 36,
-    "usedPct": 79,
+    "usedPct": 75,
   },
   {
-    "action": "wins-scope",
+    "action": "wins",
     "band": "amber",
     "draft": "wins",
     "id": "happyco",
     "score": 74,
-    "usedPct": 122,
+    "usedPct": 88,
   },
   {
     "action": "expand",
@@ -32,7 +32,7 @@ exports[`engine golden master > matches the committed golden snapshot 1`] = `
     "draft": "pitch",
     "id": "lakeview",
     "score": 82,
-    "usedPct": 72,
+    "usedPct": 100,
   },
   {
     "action": "convert",
@@ -40,7 +40,7 @@ exports[`engine golden master > matches the committed golden snapshot 1`] = `
     "draft": "pitch",
     "id": "vipshaadi",
     "score": 91,
-    "usedPct": 115,
+    "usedPct": 100,
   },
 ]
 `;

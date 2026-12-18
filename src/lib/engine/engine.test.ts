@@ -1,6 +1,17 @@
 import { describe, it, expect } from "vitest";
 import { CLIENTS, MANAGERS } from "@/lib/data/seed";
-import { computePortfolio, forecastClient } from "@/lib/engine";
+import { computeClientView, computePortfolio, forecastClient, rankOpportunities } from "@/lib/engine";
+import { getRolePermissions } from "@/lib/opsTypes";
+import { computeScopeSummary } from "@/lib/scopeMaster";
+import {
+  COMMUNICATION_KPIS,
+  COMMUNICATION_KRAS,
+  RELATIONSHIP_KPIS,
+  RELATIONSHIP_KRAS,
+  RELATIONSHIP_VS_COMMUNICATION_BOUNDARIES,
+  computeCommunicationMetrics,
+  createDefaultCommunicationTracking,
+} from "@/lib/healthFramework";
 
 // Golden-master tests for the deterministic rules engine.
 // The engine is pure (no I/O, no AI, no "now"), so the seed clients must always
@@ -34,7 +45,7 @@ describe("engine golden master", () => {
     const expected: Record<string, string> = {
       abcoffee: "expand",
       vipshaadi: "convert",
-      happyco: "wins-scope",
+      happyco: "wins",
       costseg: "rescue",
       lakeview: "expand",
     };
@@ -59,7 +70,8 @@ describe("engine golden master", () => {
 
   it("produces sane portfolio KPIs", () => {
     expect(portfolio.retainerAtRisk).toBeGreaterThan(0);
-    expect(portfolio.unpaidHours).toBeGreaterThanOrEqual(0);
+    expect(portfolio.outOfScopeRequests).toBeGreaterThanOrEqual(0);
+    expect(portfolio.overDeliveredClients).toBeGreaterThanOrEqual(0);
     expect(portfolio.expansionReady).toBeGreaterThanOrEqual(0);
   });
 
@@ -79,5 +91,148 @@ describe("engine golden master", () => {
       }))
       .sort((a, b) => a.id.localeCompare(b.id));
     expect(projection).toMatchSnapshot();
+  });
+
+  it("judges workload strictly by scope deliverables and ignores hours", () => {
+    const scopeSummary = computeScopeSummary(
+      [
+        {
+          id: "t1",
+          clientId: "abcoffee",
+          activityId: "seo-new-blog-content",
+          period: "2026-12",
+          cadence: "Monthly",
+          service: "SEO",
+          linkedServices: ["SEO"],
+          separatelyContracted: false,
+          category: "Content",
+          activityName: "New blog content",
+          unit: "blogs",
+          plannedQuantity: 10,
+          completedQuantity: 13,
+          owner: "Anadi",
+          dueDate: "2026-12-20",
+          priority: "Medium",
+          status: "Completed",
+          notes: "",
+          liveUrls: [],
+          comments: [],
+          history: [],
+        },
+      ],
+      "2026-12-18"
+    );
+
+    const viewWithHighHours = computeClientView(
+      { ...byId.abcoffee.client, plannedHours: 10, hoursUsed: 99 },
+      scopeSummary
+    );
+    const viewWithLowHours = computeClientView(
+      { ...byId.abcoffee.client, plannedHours: 100, hoursUsed: 1 },
+      scopeSummary
+    );
+
+    expect(viewWithHighHours.workload.deliveryStatus).toBe("over");
+    expect(viewWithHighHours.workload.plannedUnits).toBe(10);
+    expect(viewWithHighHours.workload.deliveredUnits).toBe(13);
+    expect(viewWithHighHours.workload.overPlan).toBe(true);
+    expect(viewWithHighHours.workload.usedPct).toBeCloseTo(1.3, 2);
+    expect(viewWithHighHours.workload).toEqual(viewWithLowHours.workload);
+  });
+
+  it("enriches upsell & cross-sell plans with performance triggers and competitor benchmarks", () => {
+    const { scheduled } = rankOpportunities(CLIENTS, portfolio.bands, MANAGERS, {
+      abcoffee: {
+        competitors: [
+          {
+            id: "comp1",
+            clientId: "abcoffee",
+            domain: "bluorng.com",
+            dr: 52,
+            estOrganicTraffic: 120000,
+            referringDomains: 1800,
+            visibilityChangePct: 18,
+            source: "Ahrefs Manual Export",
+            capturedAt: "2026-12-18",
+          },
+        ],
+        authority: {
+          da: 28,
+          dr: 26,
+          spamScore: 2,
+          referringDomains: 240,
+          pageSpeedMobile: 78,
+          pageSpeedDesktop: 92,
+        },
+      },
+    });
+
+    const abOpps = scheduled.filter((o) => o.clientId === "abcoffee");
+    expect(abOpps.length).toBeGreaterThan(0);
+    const top = abOpps[0];
+    expect(["Upsell", "Cross-Sell"]).toContain(top.opportunityKind);
+    expect(top.currentState.length).toBeGreaterThan(0);
+    expect(top.recommendedPlan.length).toBeGreaterThan(0);
+    expect(top.performanceTrigger.length).toBeGreaterThan(0);
+    expect(top.competitorSignals.some((s) => s.includes("bluorng.com"))).toBe(true);
+    expect(top.retainerLiftPct).toBeGreaterThan(0);
+    expect(top.expectedLiftPct).toBeGreaterThan(0);
+  });
+
+  it("restricts retainer visibility to authorized leadership and manager roles only", () => {
+    const allowed = [
+      "Founder",
+      "Super Administrator",
+      "Management / Manager",
+      "Finance / Authorized Management",
+      "BGO",
+      "Account Manager",
+      "Client Manager",
+      "Execution Team Manager",
+    ] as const;
+    const restricted = [
+      "SEO/GEO Team Lead",
+      "SEO Execution",
+      "Content Team",
+      "Outreach",
+      "Backlink",
+      "Read-only Viewer",
+    ] as const;
+
+    for (const r of allowed) {
+      expect(getRolePermissions(r).canViewRetainer, r).toBe(true);
+    }
+    for (const r of restricted) {
+      expect(getRolePermissions(r).canViewRetainer, r).toBe(false);
+    }
+  });
+
+  it("computes communication SLA formulas and separates Relationship vs Communication tasks cleanly", () => {
+    const tracking = {
+      ...createDefaultCommunicationTracking(90),
+      queriesTotal: 20,
+      queriesAcknowledgedInSla: 19,
+      queriesResolvedInSla: 18,
+      followUpsDue: 10,
+      followUpsOnTime: 8,
+      actionsDue: 10,
+      actionsClosedOnTime: 9,
+      reportsDue: 4,
+      reportsSharedOnTime: 4,
+    };
+
+    const metrics = computeCommunicationMetrics(tracking);
+    expect(metrics.ackSlaPct).toBe(95);
+    expect(metrics.responseSlaPct).toBe(90);
+    expect(metrics.followUpCompliancePct).toBe(80);
+    expect(metrics.actionItemClosurePct).toBe(90);
+    expect(metrics.reportingTimelinessPct).toBe(100);
+    expect(metrics.compositeScore).toBe(90);
+
+    expect(RELATIONSHIP_KPIS).toHaveLength(10);
+    expect(RELATIONSHIP_KRAS).toHaveLength(8);
+    expect(COMMUNICATION_KPIS).toHaveLength(7);
+    expect(COMMUNICATION_KRAS).toHaveLength(13);
+    expect(RELATIONSHIP_VS_COMMUNICATION_BOUNDARIES).toHaveLength(15);
   });
 });

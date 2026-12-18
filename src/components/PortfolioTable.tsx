@@ -20,7 +20,10 @@ export interface PortfolioRow {
   actionLabel: string;
   overPlan: boolean;
   usedPct: number;
-  outOfScopeHours: number;
+  deliveryStatus: "over" | "on-track" | "under";
+  deliveredUnits: number;
+  plannedUnits: number;
+  outOfScopeRequests: number;
   topOppEV: number | null;
   spark: number[];
   clicksTrendPct: number | null;
@@ -63,7 +66,7 @@ export function PortfolioTable({
     } else if (tileFilter === "expansion") {
       list = list.filter((r) => r.topOppEV !== null && r.topOppEV > 0);
     } else if (tileFilter === "unpaid") {
-      list = list.filter((r) => r.outOfScopeHours > 0 || r.overPlan);
+      list = list.filter((r) => r.outOfScopeRequests > 0 || r.overPlan);
     } else if (tileFilter === "healthy") {
       list = list.filter((r) => r.band === "green");
     } else if (filter !== "all") {
@@ -74,7 +77,7 @@ export function PortfolioTable({
       return [...list].sort((a, b) => (b.topOppEV ?? 0) - (a.topOppEV ?? 0));
     }
     if (tileFilter === "unpaid") {
-      return [...list].sort((a, b) => b.outOfScopeHours - a.outOfScopeHours || b.usedPct - a.usedPct);
+      return [...list].sort((a, b) => b.outOfScopeRequests - a.outOfScopeRequests || b.usedPct - a.usedPct);
     }
     return [...list].sort((a, b) => BAND_RANK[a.band] - BAND_RANK[b.band] || a.score - b.score);
   }, [rows, filter, tileFilter, q]);
@@ -137,11 +140,11 @@ export function PortfolioTable({
                   ? "Tab: Retainer at risk (Red + Amber)"
                   : tileFilter === "expansion"
                     ? "Tab: Expansion ready"
-                    : "Tab: Out-of-scope / Unpaid work"}
+                    : "Tab: Over-delivered / Out-of-scope"}
               </span>
               {tileFilter === "expansion" && (
-                <Link href="/upsell" className="underline decoration-ink/40 hover:decoration-ink">
-                  Upsell view →
+                <Link href="/opportunities" className="underline decoration-ink/40 hover:decoration-ink">
+                  Upsell &amp; cross-sell →
                 </Link>
               )}
               {tileFilter === "unpaid" && (
@@ -214,12 +217,16 @@ export function PortfolioTable({
                   <Sparkline points={r.spark} width={62} height={22} />
                   <HealthMetricTrend value={r.clicksTrendPct} badge />
                 </div>
-                <div className="min-w-[58px] text-right">
+                <div className="min-w-[74px] text-right">
                   <div className={clsx("tnum text-sm font-semibold", r.overPlan && "text-ink")}>
                     {Math.round(r.usedPct * 100)}%
                   </div>
                   <div className="font-mono text-[10px] uppercase tracking-wide text-ink-faint">
-                    {r.overPlan ? "over plan" : "of plan"}
+                    {r.deliveryStatus === "over"
+                      ? "over-delivered"
+                      : r.deliveryStatus === "under"
+                        ? "under-delivered"
+                        : "on scope"}
                   </div>
                 </div>
               </div>

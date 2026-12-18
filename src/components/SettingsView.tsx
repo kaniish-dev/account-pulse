@@ -32,6 +32,7 @@ import type {
 } from "@/lib/googleGaGsc";
 import { NumericStepperField } from "./Tactile";
 import { StatTile } from "./ui";
+import { DriveWorkspaceSettingsCard } from "./DriveWorkspaceSettingsCard";
 
 export interface GaGscSummaryState {
   serviceAccountConfigured: boolean;
@@ -51,7 +52,13 @@ export interface IntegrationsSummary {
   googleSheets?: { configured: boolean; defaultSheetId: string | null };
   radar37?: { configured: boolean; url: string };
   googleOAuth: { configured: boolean };
-  llm: { configured: boolean; provider: string | null };
+  llm: {
+    configured: boolean;
+    provider: string | null;
+    providerId?: "gemini" | "anthropic" | "openai" | null;
+    model?: string | null;
+    source?: "env" | "settings" | "none";
+  };
 }
 
 export interface DataCounts {
@@ -62,7 +69,7 @@ export interface DataCounts {
   geoObservations: number;
 }
 
-type ProbeKey = "supabase" | "dataforseo" | "serpapi" | "google_sheets" | "radar37";
+type ProbeKey = "supabase" | "dataforseo" | "serpapi" | "google_sheets" | "radar37" | "llm";
 
 const ADD_ON_META: {
   key: AddOnKey;
@@ -189,6 +196,7 @@ export function SettingsView({
     serpapi: { loading: false },
     google_sheets: { loading: false },
     radar37: { loading: false },
+    llm: { loading: false },
   });
   const [aiGov, setAiGov] = useState<{
     activeRole: string;
@@ -215,6 +223,13 @@ export function SettingsView({
   const [savingDfs, setSavingDfs] = useState(false);
   const [radarToken, setRadarToken] = useState("");
   const [savingRadar, setSavingRadar] = useState(false);
+  const [llmState, setLlmState] = useState(integrations.llm);
+  const [aiProvider, setAiProvider] = useState<"gemini" | "openai" | "anthropic">(
+    integrations.llm.providerId ?? "gemini"
+  );
+  const [aiApiKey, setAiApiKey] = useState("");
+  const [aiModel, setAiModel] = useState(integrations.llm.model ?? "");
+  const [savingAiCreds, setSavingAiCreds] = useState(false);
 
   // GA4 & Search Console live integration state
   const [gaGsc, setGaGsc] = useState<GaGscSummaryState>(
@@ -419,6 +434,36 @@ export function SettingsView({
       setError(err instanceof Error ? err.message : "Failed to save DataForSEO credentials.");
     } finally {
       setSavingDfs(false);
+    }
+  }
+
+  async function saveAiCreds() {
+    if (!aiApiKey.trim()) return;
+    setSavingAiCreds(true);
+    setError("");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aiCredentials: {
+            provider: aiProvider,
+            apiKey: aiApiKey.trim(),
+            model: aiModel.trim() || undefined,
+          },
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? "Failed to save AI provider key.");
+      if (j.integrations?.llm) setLlmState(j.integrations.llm);
+      setAiApiKey("");
+      setSavedToast("AI Engine key saved — testing live connection…");
+      setTimeout(() => setSavedToast(""), 3000);
+      await runProbe("llm");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save AI key.");
+    } finally {
+      setSavingAiCreds(false);
     }
   }
 
@@ -629,21 +674,7 @@ export function SettingsView({
 
             <div>
               <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                Blended unpaid rate (₹/hr)
-              </label>
-              <NumericStepperField
-                value={settings.blendedHourlyRate}
-                onChange={(v) => setSettings({ ...settings, blendedHourlyRate: v })}
-                step={250}
-                min={500}
-                prefix="₹"
-                suffix="/hr"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                Workload early-alert threshold
+                Scope over-delivery alert threshold
               </label>
               <NumericStepperField
                 value={settings.workloadAlertPct}
@@ -702,14 +733,14 @@ export function SettingsView({
             </div>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-ink-faint">
-            Free pitch hours determine how many eligible expansion opportunities fit into each AM&apos;s monthly capacity.
+            Account managers own client health, Scope Master delivery sign-off, and expansion pitches (balanced by deliverables, not hours).
           </p>
           <ul className="mt-4 divide-y divide-paper-line rounded-xl border border-paper-border bg-paper-soft/60">
             {managers.map((m) => (
               <li key={m.name} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <span className="text-sm font-semibold text-ink">{m.name}</span>
-                <span className="rounded-md border border-paper-border bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-ink tnum">
-                  {m.freeHours} hrs free
+                <span className="rounded-md border border-paper-border bg-white px-2.5 py-0.5 font-mono text-xs font-semibold text-ink-muted">
+                  Scope owner
                 </span>
               </li>
             ))}
@@ -860,17 +891,63 @@ export function SettingsView({
             }
           />
 
-          {/* AI Model */}
-          <IntegrationCard
-            icon={<Sparkles size={16} />}
-            name="AI Draft Model"
-            configured={integrations.llm.configured}
-            detail={
-              integrations.llm.configured
-                ? `Provider: ${integrations.llm.provider}`
-                : "Optional — using deterministic rule-checked templates"
-            }
-          />
+          {/* AI Engine (Gemini / OpenAI / Anthropic) */}
+          <div className="space-y-2">
+            <IntegrationCard
+              icon={<Sparkles size={16} />}
+              name="AI Engine (Gemini / Claude / OpenAI)"
+              configured={llmState.configured}
+              detail={
+                llmState.configured
+                  ? `${llmState.provider}${llmState.model ? ` · ${llmState.model}` : ""} (${llmState.source ?? "env"})`
+                  : "Using 0-token Pulse Brain fallback — add key below to unlock LLM synthesis"
+              }
+              probe={probes.llm}
+              onProbe={() => runProbe("llm")}
+            />
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-paper-border bg-paper-soft/40 p-2.5 sm:grid-cols-[120px_1fr_130px_auto]">
+              <select
+                value={aiProvider}
+                onChange={(e) => {
+                  const p = e.target.value as "gemini" | "openai" | "anthropic";
+                  setAiProvider(p);
+                  setAiModel(
+                    p === "gemini"
+                      ? "gemini-2.5-flash"
+                      : p === "anthropic"
+                        ? "claude-3-5-haiku-latest"
+                        : "gpt-4o-mini"
+                  );
+                }}
+                className="inp py-1 text-[11px]"
+              >
+                <option value="gemini">Google Gemini</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+              </select>
+              <input
+                type="password"
+                value={aiApiKey}
+                onChange={(e) => setAiApiKey(e.target.value)}
+                placeholder={`Paste ${aiProvider === "gemini" ? "Gemini" : aiProvider === "openai" ? "OpenAI" : "Anthropic"} API key`}
+                className="inp py-1 font-mono text-[11px]"
+              />
+              <input
+                value={aiModel}
+                onChange={(e) => setAiModel(e.target.value)}
+                placeholder="Model ID (optional)"
+                className="inp py-1 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                disabled={savingAiCreds || !aiApiKey.trim()}
+                onClick={saveAiCreds}
+                className="btn-primary px-3 py-1 text-[11px] disabled:opacity-40"
+              >
+                {savingAiCreds ? "Testing…" : "Save & Test"}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1162,6 +1239,9 @@ export function SettingsView({
           </div>
         )}
       </div>
+
+      {/* Google Drive Workspace Scoping & SEP Template */}
+      <DriveWorkspaceSettingsCard />
 
       {/* Add-ons: Teams, Outlook, Gmail, Slack, Basecamp */}
       <div className="rounded-2xl border border-[#E2E2E2] bg-white p-6 shadow-card sm:p-7">
