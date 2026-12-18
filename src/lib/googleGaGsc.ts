@@ -219,7 +219,12 @@ function formatGoogleError(apiName: string, status: number, bodyText: string, id
     }
     return `${apiName} (${status}): ${msg}`;
   } catch {
-    return `${apiName} (${status}): ${bodyText.slice(0, 200)}`;
+    const plain = bodyText
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return `${apiName} (${status}): ${plain.slice(0, 220)}`;
   }
 }
 
@@ -236,7 +241,7 @@ export async function discoverGaAndGscProperties(cookieRaw?: string | null): Pro
   let ga4Properties: DiscoveredGa4Property[] = [];
 
   const [gscRes, gaRes] = await Promise.all([
-    fetch("https://www.googleapis.com/webmasters/v3/sites", {
+    fetch("https://searchconsole.googleapis.com/webmasters/v3/sites", {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     }),
@@ -301,34 +306,57 @@ async function queryGscWindow(
   dimensions?: ("query" | "page" | "date")[],
   rowLimit = 25
 ) {
-  const url = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(
-    siteUrl
-  )}/searchanalytics/query`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      startDate,
-      endDate,
-      ...(dimensions ? { dimensions, rowLimit } : {}),
-    }),
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new Error(`GSC query failed (${res.status}): ${await res.text()}`);
+  const candidates = [siteUrl.trim()];
+  if (/^https?:\/\//i.test(siteUrl.trim())) {
+    const host = siteUrl
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/.*$/, "")
+      .replace(/^www\./i, "");
+    if (host) {
+      candidates.push(`sc-domain:${host}`);
+      if (!siteUrl.trim().endsWith("/")) candidates.push(`${siteUrl.trim()}/`);
+    }
   }
-  return (await res.json()) as {
-    rows?: {
-      keys?: string[];
-      clicks: number;
-      impressions: number;
-      ctr: number;
-      position: number;
-    }[];
-  };
+
+  let lastStatus = 404;
+  let lastBody = "";
+
+  for (const candidate of Array.from(new Set(candidates))) {
+    const url = `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(
+      candidate
+    )}/searchAnalytics/query`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        startDate,
+        endDate,
+        ...(dimensions ? { dimensions, rowLimit } : {}),
+      }),
+      cache: "no-store",
+    });
+    if (res.ok) {
+      return (await res.json()) as {
+        rows?: {
+          keys?: string[];
+          clicks: number;
+          impressions: number;
+          ctr: number;
+          position: number;
+        }[];
+      };
+    }
+    lastStatus = res.status;
+    lastBody = await res.text();
+    // Only retry alternate property format on 403/404
+    if (res.status !== 403 && res.status !== 404) break;
+  }
+
+  throw new Error(formatGoogleError("Search Console", lastStatus, lastBody, "connected Google account"));
 }
 
 async function queryGa4Metrics(
