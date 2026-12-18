@@ -50,7 +50,7 @@ export type {
   WorkflowStage,
 } from "./opsTypes";
 
-const CURRENT_SEP_DATA_VERSION = 3;
+const CURRENT_SEP_DATA_VERSION = 4;
 
 function makeDefaultBgo(scores: number[]): BgoDimensionScore[] {
   return DEFAULT_BGO_DIMENSIONS.map((d, idx) => ({
@@ -542,20 +542,32 @@ function createInitialOpsState(): BlueprintOpsState {
       abcoffee: ABCOFFEE_KEYWORDS_FULL,
       vipshaadi: VIPSHAADI_KEYWORDS_FULL,
       lakeview: [
-        { keyword: "lakeview terrace altoona", pageType: "Pillar", searchVolume: null, currentRank: 1, brandTerms: ["lakeview terrace"], hasAiOverview: false, historicalClicks: [10, 6] },
-        { keyword: "lakeview terrace", pageType: "Pillar", searchVolume: null, currentRank: 10, brandTerms: ["lakeview terrace"], hasAiOverview: false, historicalClicks: [8, 6] },
-        { keyword: "11 signs it might be time for assisted living", pageType: "Blog", searchVolume: null, currentRank: 3, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [3, 2] },
-        { keyword: "respite care", pageType: "Blog", searchVolume: null, currentRank: 2, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [1, 0] },
-        { keyword: "life plan communities", pageType: "Pillar", searchVolume: null, currentRank: 27, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [1, 0] },
-        { keyword: "retirement communities in central florida", pageType: "Pillar", searchVolume: null, currentRank: 13, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [1, 0] },
+        { keyword: "lakeview terrace altoona", pageType: "Pillar", searchVolume: 720, currentRank: 1, brandTerms: ["lakeview terrace"], hasAiOverview: false, historicalClicks: [10, 6] },
+        { keyword: "lakeview terrace", pageType: "Pillar", searchVolume: 1300, currentRank: 10, brandTerms: ["lakeview terrace"], hasAiOverview: false, historicalClicks: [8, 6] },
+        { keyword: "11 signs it might be time for assisted living", pageType: "Blog", searchVolume: 880, currentRank: 3, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [3, 2] },
+        { keyword: "respite care", pageType: "Blog", searchVolume: 2400, currentRank: 2, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [1, 0] },
+        { keyword: "life plan communities", pageType: "Pillar", searchVolume: 4400, currentRank: 27, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [1, 0] },
+        { keyword: "retirement communities in central florida", pageType: "Pillar", searchVolume: 3600, currentRank: 13, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [1, 0] },
+        { keyword: "continuing care retirement community florida", pageType: "Pillar", searchVolume: 1900, currentRank: 16, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [12, 15] },
+        { keyword: "independent living lake county fl", pageType: "Pillar", searchVolume: 590, currentRank: 7, brandTerms: ["lakeview terrace"], hasAiOverview: false, historicalClicks: [18, 21] },
+        { keyword: "senior living altoona fl", pageType: "Pillar", searchVolume: 480, currentRank: 4, brandTerms: ["lakeview terrace"], hasAiOverview: false, historicalClicks: [14, 16] },
+        { keyword: "memory care facilities near eustis fl", pageType: "Blog", searchVolume: 390, currentRank: 11, brandTerms: ["lakeview terrace"], hasAiOverview: true, historicalClicks: [5, 7] },
+      ],
+      happyco: [
+        { keyword: "property inspection software", pageType: "Pillar", searchVolume: 5400, currentRank: 9, brandTerms: ["happyco", "happy co"], hasAiOverview: true, historicalClicks: [120, 134] },
+        { keyword: "multifamily maintenance software", pageType: "Pillar", searchVolume: 2900, currentRank: 6, brandTerms: ["happyco", "happy co"], hasAiOverview: true, historicalClicks: [96, 108] },
+        { keyword: "rental property inspection app", pageType: "Pillar", searchVolume: 3600, currentRank: 5, brandTerms: ["happyco", "happy co"], hasAiOverview: false, historicalClicks: [148, 155] },
+        { keyword: "apartment make ready checklist", pageType: "Blog", searchVolume: 1600, currentRank: 12, brandTerms: ["happyco", "happy co"], hasAiOverview: true, historicalClicks: [42, 49] },
+        { keyword: "work order management for apartments", pageType: "Pillar", searchVolume: 1300, currentRank: 14, brandTerms: ["happyco", "happy co"], hasAiOverview: true, historicalClicks: [31, 36] },
+        { keyword: "happyco", pageType: "Pillar", searchVolume: 6600, currentRank: 1, brandTerms: ["happyco", "happy co"], hasAiOverview: false, historicalClicks: [890, 912] },
       ],
     },
     authorityByClient: {
       costseg: { da: 19, dr: 31, spamScore: 1, referringDomains: 895, pageSpeedMobile: 80, pageSpeedDesktop: 96 },
       abcoffee: { da: 21, dr: 34, spamScore: 2, referringDomains: 500, pageSpeedMobile: 85, pageSpeedDesktop: 100 },
-      lakeview: { da: null, dr: null, spamScore: null, referringDomains: null, pageSpeedMobile: null, pageSpeedDesktop: null },
-      vipshaadi: { da: null, dr: null, spamScore: null, referringDomains: null, pageSpeedMobile: null, pageSpeedDesktop: null },
-      happyco: { da: null, dr: null, spamScore: null, referringDomains: null, pageSpeedMobile: null, pageSpeedDesktop: null },
+      lakeview: { da: 28, dr: 36, spamScore: 2, referringDomains: 412, pageSpeedMobile: 78, pageSpeedDesktop: 94 },
+      vipshaadi: { da: 42, dr: 51, spamScore: 1, referringDomains: 1840, pageSpeedMobile: 82, pageSpeedDesktop: 97 },
+      happyco: { da: 48, dr: 62, spamScore: 1, referringDomains: 2650, pageSpeedMobile: 84, pageSpeedDesktop: 98 },
     },
     contractedByClient: {
       costseg: { seo: true, geo: true, offPage: true, blogs: true, momDeliverables: true },
