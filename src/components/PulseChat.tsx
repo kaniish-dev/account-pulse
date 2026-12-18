@@ -64,9 +64,9 @@ const STARTER_CARDS = [
     prompt: "Why is Cost Segregation at risk and what should Rajat do first?",
   },
   {
-    tag: "COMPARE & RANK",
-    title: "Compare all 5 clients side-by-side",
-    prompt: "Compare all 5 clients across health, scope, unpaid hours, and INR margin",
+    tag: "GENERAL / STRATEGY",
+    title: "Ask anything outside CRM too",
+    prompt: "Write a GSC regex to exclude brand queries & explain programmatic SEO best practices",
   },
   {
     tag: "REPORTS & QUERIES",
@@ -656,8 +656,8 @@ export function PulseChat({
                 What should we analyze today?
               </h2>
               <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-faint sm:text-sm">
-                Ask across client health, comparisons, WOW/MOM top queries, scope deliverables,
-                2-week implementation impact, or draft client pitches in seconds.
+                Trained on live Account Pulse CRM (health, WOW/MOM, scope, forecasts) — and ready
+                for any general SEO, coding, Excel, or strategy question outside the CRM.
               </p>
 
               <div className="mt-6 grid w-full gap-2.5 text-left sm:grid-cols-2">
@@ -869,7 +869,7 @@ export function PulseChat({
                   askPulse(input);
                 }
               }}
-              placeholder="Ask Pulse anything — health, comparisons, WOW queries, 2-week impact, draft email..."
+              placeholder="Ask about Account Pulse CRM or anything outside CRM (SEO strategy, regex, code, general Q&A)..."
               className="w-full resize-none bg-transparent px-2.5 py-1.5 text-sm text-ink outline-none placeholder:text-ink-faint/75"
             />
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">

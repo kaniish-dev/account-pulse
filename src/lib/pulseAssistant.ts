@@ -200,10 +200,44 @@ function resolveClientContext(
   return { mentioned: [], focused: null, inferredFromHistory: false };
 }
 
+function isWorkspaceCrmQuestion(
+  q: string,
+  ctx: ReturnType<typeof resolveClientContext>,
+  snap: Snapshot,
+  focusClientId?: string
+): boolean {
+  if (ctx.mentioned.length > 0 || ctx.inferredFromHistory) return true;
+
+  const lower = q.toLowerCase();
+  // Mentioned an Account Manager by name
+  if (snap.managers.some((m) => lower.includes(m.name.toLowerCase()))) return true;
+
+  // Explicit Account Pulse CRM / agency operations / workspace terminology
+  const crmSignal =
+    /\b(account\s*pulse|portfolio|all\s*clients|all\s*5|our\s*clients|our\s*accounts|book\s*health|retainer|master\s*sep|\bsep\b|scope\s*master|3[- ]pillar|bgo|handoff|reconcil|outreach\s*qc|backlink\s*qc|\bwow\b|\bmom\b|radar\s*37|radar37|dataforseo|serpapi|google\s*sheets?|google\s*drive|ai\s*cost|token\s*spend|2[- ]week\s*impact|pending\s*push|over[- ]?deliver|out[- ]of[- ]scope|upsell|cross[- ]?sell|health\s*score|red\s*account|green\s*account|amber\s*account|in\s*crm|our\s*crm|this\s*tool|account\s*manager|ams?\b|workload|profitability|rescue\s*plan|wins\s*summary|wins\s*update)\b/i.test(
+      lower
+    );
+  if (crmSignal) return true;
+
+  // If a specific client filter is locked in the composer and the prompt asks about an account attribute
+  if (
+    focusClientId &&
+    focusClientId !== "all" &&
+    /\b(health|score|scope|forecast|report|deliver|upsell|pitch|draft|implement|query|queries|page|pages|risk|red|amber|green|why|status|summary|overview|keyword|reddit|geo|ai\s*visibility)\b/i.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function buildDeterministicReply(
   q: string,
   snap: Snapshot,
-  ctx: ReturnType<typeof resolveClientContext>
+  ctx: ReturnType<typeof resolveClientContext>,
+  isCrmQuestion: boolean
 ): PulseReply {
   const lower = q.toLowerCase();
   const { mentioned, focused, inferredFromHistory } = ctx;
@@ -222,7 +256,7 @@ function buildDeterministicReply(
     q.trim().split(/\s+/).length <= 6
   ) {
     return {
-      answer: `### Hello! I'm **Pulse** — your Account Pulse AI Copilot\n\nI read live state across all modules so you can ask natural questions, follow up across turns, compare clients, or draft ready-to-send client updates.\n\n**Try asking me to:**\n- **Diagnose health & risks:** *"Why is Cost Segregation red and what should Rajat do first?"*\n- **Compare accounts:** *"Compare VIP Shaadi and AB Coffee across health, scope & margin"*\n- **Inspect WOW/MOM & Queries:** *"Show Lakeview Terrace top queries and WOW clicks"*\n- **Track Scope & 2-Week Impact:** *"Which implementations are pending client push?"*\n- **Compose client messages:** *"Draft a rescue plan / wins update / upsell pitch for Happy Co."*`,
+      answer: `### Hello! I'm **Pulse** — your Account Pulse & General AI Copilot\n\nI'm trained on all of **Account Pulse CRM** (live health, WOW/MOM, scope deliverables, forecasting, team ops, APIs) **and** powered by Google Gemini so you can also ask **any question outside the CRM** (SEO strategy, coding, Excel/GA4 regex, writing, or general Q&A).\n\n**Try asking me:**\n- **CRM Diagnosis:** *"Why is Cost Segregation red and what should Rajat do first?"*\n- **Compare Accounts:** *"Compare VIP Shaadi and AB Coffee across health, scope & margin"*\n- **Scope & Impact:** *"Which implementations are pending client push?"*\n- **Out-of-CRM Strategy / General:** *"Give me a technical SEO checklist for Next.js SSR"* or *"Write a GSC regex to filter brand terms"*`,
       highlights: [
         { label: "Active Accounts", value: `${snap.clients.length}` },
         { label: "Healthy / Watch / Risk", value: `${snap.portfolio.counts.green} / ${snap.portfolio.counts.amber} / ${snap.portfolio.counts.red}` },
@@ -236,11 +270,27 @@ function buildDeterministicReply(
       suggestedFollowUps: [
         "Compare all 5 clients in a summary table",
         "Why is Cost Segregation at risk?",
-        "Draft an upsell pitch for AB Coffee",
+        "Write a GSC regex to exclude brand queries",
       ],
       mode: "Pulse Brain",
       resolvedClientId: focused?.client.id ?? null,
       reasoningSummary: contextNote,
+    };
+  }
+
+  // 0B. General / Out-of-CRM local deterministic fallback (when local 0-token Pulse Brain is forced)
+  if (!isCrmQuestion) {
+    return {
+      answer: `### Outside CRM Scope (0-Token Local Mode)\n\nYou selected **Pulse Brain (0-Token Local)**, which only queries live **Account Pulse CRM** records cleanly at zero token cost.\n\nTo get a complete answer to general, strategy, coding, or non-CRM questions like *"${q.slice(0, 120)}"*, switch the model selector below to **Gemini 3.5 Flash-Lite** (connected and ready).`,
+      highlights: [],
+      links: [],
+      suggestedFollowUps: [
+        "Compare all 5 clients in a summary table",
+        "Show Cost Segregation health diagnosis",
+      ],
+      mode: "Pulse Brain",
+      resolvedClientId: null,
+      reasoningSummary: "Out-of-CRM query routed to Gemini General Assistant when Gemini is active",
     };
   }
 
@@ -906,42 +956,86 @@ async function tryLiveLlmReasoning(params: {
   snap: Snapshot;
   baseline: PulseReply;
   focused: ClientSummary | null;
+  isCrmQuestion: boolean;
   modelChoice?: string;
 }): Promise<PulseReply | null> {
   if (params.modelChoice === "pulse-brain") return null;
   if (!getAiConfigStatus().configured) return null;
-
-  const facts = JSON.stringify(buildCompactFactsForLlm(params.snap, params.focused));
-  const systemPrompt = `You are Pulse, the executive AI assistant inside Account Pulse (by O Positive).
-Answer clearly like Claude/ChatGPT: concise, structured Markdown (headings, crisp bullets, Markdown tables when comparing), and practical recommendations.
-STRICT RULES:
-- Use ONLY verified numbers and facts from the WORKSPACE_FACTS JSON or BASELINE_ANALYSIS below. Never invent numbers, metrics, dates, or URLs.
-- Express all monetary amounts in Indian Rupees (₹).
-- Never cite "acceptance probability" or "acceptance %" in responses.
-- Keep responses sharp and immediately actionable.
-
-WORKSPACE_FACTS:
-${facts}
-
-BASELINE_ANALYSIS:
-${params.baseline.answer}`;
 
   const recentHistory = params.history.slice(-6).map((m) => ({
     role: m.role === "user" ? ("user" as const) : ("assistant" as const),
     content: m.text.slice(0, 1200),
   }));
 
+  const crmDomainTraining = `OPOSITIVE ACCOUNT PULSE DOMAIN TRAINING:
+- Account Pulse is Opositive's internal agency intelligence CRM covering SEO, GEO/AI SEO, GMB, ASO, Digital PR, Reddit Forum Marketing, and CRO.
+- Active accounts (${params.snap.clients.length}): ${params.snap.clientSummaries.map((s) => `${s.client.name} (AM: ${s.client.accountManager}, Band: ${s.view.health.band.toUpperCase()} ${s.view.health.score}/100)`).join("; ")}.
+- Account Managers: ${params.snap.managers.map((m) => m.name).join(", ")}.
+- Health Framework: 50% Performance (GSC/GA4 vs targets & 6-model SEO/GEO forecasts), 25% BGO/AM Coordination (communication, follow-ups, governance, client satisfaction, scope expectation, escalation, hygiene), 25% Implementation (strictly separates agency delivery credit from client-side deployment blockers).
+- Scope & Financials: Tracked by monthly deliverable units (Planned vs Delivered in Scope Master + 2-week pre/post GSC/GA4/DA-DR impact). All currency must be shown in Indian Rupees (₹). Never mention "acceptance %" or "acceptance probability".
+- Connected APIs: Google Sheets (read-only Master SEP), Google Drive, GSC, GA4, DataForSEO Keyword Planner, SerpApi, Radar 37 MCP, Supabase, Firebase.`;
+
+  let systemPrompt: string;
+  if (params.isCrmQuestion) {
+    const facts = JSON.stringify(buildCompactFactsForLlm(params.snap, params.focused));
+    systemPrompt = `You are Pulse, the Gemini-powered executive assistant trained on Opositive's Account Pulse CRM.
+Answer clearly in structured Markdown (headings, crisp bullets, Markdown tables when comparing).
+${crmDomainTraining}
+
+STRICT CRM ACCURACY RULES:
+- For any client metric, retainer, score, deliverable count, query, or forecast, use ONLY verified facts from WORKSPACE_FACTS JSON or BASELINE_ANALYSIS below. Never invent CRM metrics, dates, or URLs.
+- Express all monetary amounts in Indian Rupees (₹).
+- Never cite "acceptance probability" or "acceptance %".
+
+WORKSPACE_FACTS:
+${facts}
+
+BASELINE_ANALYSIS:
+${params.baseline.answer}`;
+  } else {
+    systemPrompt = `You are Pulse, a helpful, intelligent Gemini-powered AI assistant embedded inside Opositive's Account Pulse platform.
+${crmDomainTraining}
+
+GENERAL / OUT-OF-CRM MODE:
+- The user's current question is outside live Account Pulse CRM records (general knowledge, SEO/GEO/marketing strategy, Excel/SQL/coding, regex, brainstorming, writing, or everyday Q&A).
+- Answer it directly, thoroughly, and naturally using your full Gemini knowledge. Do NOT refuse, and do NOT force unrelated CRM client tables into the response unless the user specifically asks about a client or Opositive CRM account.
+- Use clean Markdown formatting (headings, code blocks, steps, or bullets where helpful).`;
+  }
+
   const res = await callConfiguredLlm({
-    operation: `Pulse Chat: ${params.question.slice(0, 60)}`,
-    clientId: params.focused?.client.id ?? "portfolio",
+    operation: params.isCrmQuestion
+      ? `Pulse Chat (CRM): ${params.question.slice(0, 54)}`
+      : `Pulse Chat (General): ${params.question.slice(0, 50)}`,
+    clientId: params.isCrmQuestion ? (params.focused?.client.id ?? "portfolio") : "general",
     systemPrompt,
     messages: [...recentHistory, { role: "user", content: params.question }],
     fallbackText: params.baseline.answer,
-    maxTokens: 900,
+    maxTokens: params.isCrmQuestion ? 900 : 1200,
     modelOverride: params.modelChoice,
   });
 
   if (res.fallbackUsed) return null;
+
+  if (!params.isCrmQuestion) {
+    return {
+      answer: res.text,
+      highlights: [],
+      links: [],
+      suggestedFollowUps: [
+        "Check our portfolio health summary",
+        "Compare all 5 clients in Account Pulse",
+      ],
+      mode: res.modeLabel,
+      resolvedClientId: null,
+      reasoningSummary: `Answered out-of-CRM question using ${res.model} + Agency Copilot training`,
+      tokensUsed: {
+        input: res.inputTokens,
+        output: res.outputTokens,
+        model: res.model,
+        provider: res.providerLabel,
+      },
+    };
+  }
 
   return {
     ...params.baseline,
@@ -966,15 +1060,17 @@ export async function answerWithPulse(params: {
   const history = Array.isArray(params.history) ? params.history : [];
   const snap = await gatherWorkspaceSnapshot();
   const ctx = resolveClientContext(q, params.focusClientId, history, snap.clientSummaries);
-  const baseline = buildDeterministicReply(q, snap, ctx);
+  const isCrmQuestion = isWorkspaceCrmQuestion(q, ctx, snap, params.focusClientId);
+  const baseline = buildDeterministicReply(q, snap, ctx, isCrmQuestion);
 
-  // If live LLM keys exist and AI fallback isn't forced off, synthesize natural Gemini/Claude/OpenAI prose grounded in baseline facts
+  // Synthesize via Gemini / Claude / OpenAI with CRM grounding OR full general knowledge for out-of-CRM queries
   const llm = await tryLiveLlmReasoning({
     question: q,
     history,
     snap,
     baseline,
     focused: ctx.focused,
+    isCrmQuestion,
     modelChoice: params.modelChoice,
   });
 

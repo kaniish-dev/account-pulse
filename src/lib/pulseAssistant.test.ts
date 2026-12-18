@@ -41,4 +41,13 @@ describe("Pulse Brain v2", () => {
     expect(res.answer).toContain("Upsell & Cross-Sell Pipeline");
     expect(res.answer.toLowerCase()).not.toContain("acceptance");
   });
+
+  it("handles out-of-CRM questions without forcing CRM portfolio tables", async () => {
+    const res = await answerWithPulse({
+      question: "Explain how Google Core Web Vitals INP works",
+      modelChoice: "pulse-brain",
+    });
+    expect(res.resolvedClientId).toBeNull();
+    expect(res.answer).not.toContain("Executive Portfolio Brief");
+  });
 });
