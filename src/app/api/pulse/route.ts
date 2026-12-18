@@ -11,6 +11,7 @@ export async function POST(req: Request) {
       question?: string;
       focusClientId?: string;
       history?: PulseHistoryTurn[];
+      modelChoice?: string;
     };
     const question = String(body.question || "").trim();
     if (!question) {
@@ -21,6 +22,7 @@ export async function POST(req: Request) {
       question,
       focusClientId: body.focusClientId,
       history: body.history,
+      modelChoice: body.modelChoice,
     });
 
     // AI Engine usage is already logged inside callConfiguredLlm() when live/cached LLM runs;

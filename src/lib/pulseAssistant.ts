@@ -906,7 +906,9 @@ async function tryLiveLlmReasoning(params: {
   snap: Snapshot;
   baseline: PulseReply;
   focused: ClientSummary | null;
+  modelChoice?: string;
 }): Promise<PulseReply | null> {
+  if (params.modelChoice === "pulse-brain") return null;
   if (!getAiConfigStatus().configured) return null;
 
   const facts = JSON.stringify(buildCompactFactsForLlm(params.snap, params.focused));
@@ -936,6 +938,7 @@ ${params.baseline.answer}`;
     messages: [...recentHistory, { role: "user", content: params.question }],
     fallbackText: params.baseline.answer,
     maxTokens: 900,
+    modelOverride: params.modelChoice,
   });
 
   if (res.fallbackUsed) return null;
@@ -957,6 +960,7 @@ export async function answerWithPulse(params: {
   question: string;
   focusClientId?: string;
   history?: PulseHistoryTurn[];
+  modelChoice?: string;
 }): Promise<PulseReply> {
   const q = params.question.trim();
   const history = Array.isArray(params.history) ? params.history : [];
@@ -964,13 +968,14 @@ export async function answerWithPulse(params: {
   const ctx = resolveClientContext(q, params.focusClientId, history, snap.clientSummaries);
   const baseline = buildDeterministicReply(q, snap, ctx);
 
-  // If live LLM keys exist and AI fallback isn't forced off, synthesize natural ChatGPT/Claude prose grounded in baseline facts
+  // If live LLM keys exist and AI fallback isn't forced off, synthesize natural Gemini/Claude/OpenAI prose grounded in baseline facts
   const llm = await tryLiveLlmReasoning({
     question: q,
     history,
     snap,
     baseline,
     focused: ctx.focused,
+    modelChoice: params.modelChoice,
   });
 
   return llm ?? baseline;

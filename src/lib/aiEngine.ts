@@ -379,11 +379,13 @@ export async function callConfiguredLlm(params: {
   fallbackText: string;
   maxTokens?: number;
   skipLog?: boolean;
+  modelOverride?: string;
+  forceDeterministic?: boolean;
 }): Promise<LlmCallResult> {
   const active = resolveActiveProvider();
   const maxTokens = params.maxTokens ?? 800;
 
-  if (!active) {
+  if (!active || params.forceDeterministic) {
     return {
       ok: true,
       provider: "deterministic",
@@ -399,7 +401,12 @@ export async function callConfiguredLlm(params: {
     };
   }
 
-  const cacheKey = makeCacheKey(params.operation, params.systemPrompt, params.messages);
+  const chosenModel = params.modelOverride?.trim() || active.model;
+  const cacheKey = makeCacheKey(
+    `${params.operation}:${chosenModel}`,
+    params.systemPrompt,
+    params.messages
+  );
   const cached = responseCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     const hit: LlmCallResult = {
@@ -438,7 +445,7 @@ export async function callConfiguredLlm(params: {
     const result = await invokeProvider({
       provider: active.provider,
       apiKey: active.apiKey,
-      model: active.model,
+      model: chosenModel,
       systemPrompt: params.systemPrompt,
       messages: params.messages,
       maxTokens,
@@ -449,7 +456,7 @@ export async function callConfiguredLlm(params: {
       provider: active.provider,
       providerLabel: PROVIDER_LABELS[active.provider],
       modeLabel: MODE_LABELS[active.provider],
-      model: active.model,
+      model: chosenModel,
       text: result.text,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,

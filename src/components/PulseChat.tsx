@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import type { PulseLink, PulseReply } from "@/lib/pulseAssistant";
+import type { AiConfigStatus } from "@/lib/aiEngine";
 import { PulseWaveform } from "./Tactile";
 
 interface ChatMessage {
@@ -33,9 +34,18 @@ interface ChatMessage {
   links?: PulseLink[];
   followUps?: string[];
   mode?: string;
+  model?: string;
+  tokenTotal?: number;
   reasoningSummary?: string;
   feedback?: "up" | "down";
 }
+
+const PULSE_MODELS = [
+  { value: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
+  { value: "gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash-Lite" },
+  { value: "gemini-flash-lite-latest", label: "Gemini Flash-Lite Latest" },
+  { value: "pulse-brain", label: "Pulse Brain (0-Token Local)" },
+] as const;
 
 interface ChatThread {
   id: string;
@@ -250,8 +260,10 @@ function createThread(focusClientId = "all"): ChatThread {
 
 export function PulseChat({
   clients,
+  initialAiStatus,
 }: {
   clients: { id: string; name: string; accountManager: string }[];
+  initialAiStatus?: AiConfigStatus;
 }) {
   const [threads, setThreads] = useState<ChatThread[]>(() => [createThread("all")]);
   const [activeId, setActiveId] = useState<string>("");
@@ -259,6 +271,9 @@ export function PulseChat({
   const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [modelChoice, setModelChoice] = useState<string>(() =>
+    initialAiStatus?.configured ? initialAiStatus.model || "gemini-3.5-flash-lite" : "pulse-brain"
+  );
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [openReasoning, setOpenReasoning] = useState<Record<string, boolean>>({});
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
@@ -423,6 +438,7 @@ export function PulseChat({
           question: q,
           focusClientId: activeThread.focusClientId,
           history: historyPayload,
+          modelChoice,
         }),
       });
       const json = (await res.json()) as Partial<PulseReply> & { error?: string };
@@ -430,6 +446,7 @@ export function PulseChat({
 
       const fullAnswer = json.answer || "No data returned.";
       const replyId = `p_${Date.now()}`;
+      const tokCount = json.tokensUsed ? (json.tokensUsed.input ?? 0) + (json.tokensUsed.output ?? 0) : 0;
       const pulseMsg: ChatMessage = {
         id: replyId,
         role: "pulse",
@@ -438,6 +455,8 @@ export function PulseChat({
         links: json.links,
         followUps: json.suggestedFollowUps,
         mode: json.mode,
+        model: json.tokensUsed?.model,
+        tokenTotal: tokCount > 0 ? tokCount : undefined,
         reasoningSummary: json.reasoningSummary,
       };
 
@@ -599,11 +618,17 @@ export function PulseChat({
               <PulseWaveform size={14} />
             </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold tracking-tight text-ink">Pulse</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#16A34A]">
-                  ● Live Brain
-                </span>
+                {initialAiStatus?.configured && modelChoice !== "pulse-brain" ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#16A34A]">
+                    ● Gemini AI · {modelChoice}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-paper-border bg-paper-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
+                    ● Pulse Brain · 0 Tokens
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -677,6 +702,8 @@ export function PulseChat({
                           <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
                             <Sparkles size={11} className="text-ink" />
                             Pulse {m.mode ? `· ${m.mode}` : ""}
+                            {m.model ? ` · ${m.model}` : ""}
+                            {m.tokenTotal ? ` (${m.tokenTotal} tok)` : ""}
                           </div>
                           {m.reasoningSummary && (
                             <button
@@ -846,7 +873,7 @@ export function PulseChat({
               className="w-full resize-none bg-transparent px-2.5 py-1.5 text-sm text-ink outline-none placeholder:text-ink-faint/75"
             />
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={activeThread?.focusClientId ?? "all"}
                   onChange={(e) => setFocusClientId(e.target.value)}
@@ -857,6 +884,22 @@ export function PulseChat({
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       Scope: {c.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={modelChoice}
+                  onChange={(e) => setModelChoice(e.target.value)}
+                  aria-label="AI Model"
+                  className="rounded-lg border border-paper-border bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-ink outline-none hover:border-ink"
+                >
+                  {PULSE_MODELS.map((m) => (
+                    <option
+                      key={m.value}
+                      value={m.value}
+                      disabled={m.value !== "pulse-brain" && !initialAiStatus?.configured}
+                    >
+                      {m.label}
                     </option>
                   ))}
                 </select>
